@@ -1,0 +1,182 @@
+KubeVerdict — Proje planı
+Repo: kube-verdict-2
+Çalışma adı: KubeVerdict (Kanıtlı Yama, önceki çalışma adı PatchProof)
+Durum: 22 Aralık 2026 — M0 ve M1 adım 1 tamamlandı. Demo elle denendi; otomatik doğrulama ve verdict üreten kod henüz yok.
+Çalışma biçimi: Bir milestone planla → Mert onaylasın → uygula ve test et → sonuçları yaz → dur.
+Don't trust the patch. Trust the evidence.
+
+1. Projenin amacı
+DevOps ekiplerinin güvenlik düzeltmelerini canlı ortamı bozma korkusu olmadan değerlendirmesine yardım etmek. Örneğin bir Deployment'ın readOnlyRootFilesystem ayarını etkinleştirmek istenebilir. Ancak uygulama /tmp alanına yazıyorsa yama statik kontrolden geçse bile uygulama çalışmayabilir.
+
+KubeVerdict önce sağlıklı bir baseline oluşturur, aday yamayı izole test ortamında uygular, güvenlik kontrolü ve çalışma zamanı testleriyle değerlendirir. Kötü yamayı nedenleriyle reddeder; düzeltilmiş yamayı yeniden deneyebilir. Gelecekte aynı akışta işlevsellik, dayanıklılık ve kaynak/maliyet etkisi için kanıt üretip insan onayına sunar.
+
+Bu bir güvenlik tarayıcısı, Kubernetes dağıtımı veya otonom production deployment aracı değildir. Test sonuçları mutlak güvenlik kanıtı değildir; ölçülen koşullarla sınırlıdır.
+2. Hedef mimari (taslak)
+Manuel bulgu + aday manifest (MVP)
+             │
+             ▼
+KubeVerdict Controller / ValidationRun (taslak API)
+             │
+             ▼
+Validation worker → izole Kind test ortamı
+             │
+             ├─ baseline: güvenlik bulgusu + sağlıklı işlev
+             ├─ aday yama: aynı kontrollü senaryo
+             ├─ hedef politika + runtime smoke testi
+             └─ loglar / olaylar / ölçümler
+             │
+             ▼
+Verdict + evidence → yalnızca test kaynaklarını temizle
+Nihai tasarımda bulgular Kyverno/Trivy/Kubescape'ten gelebilir, aday yama manuel veya AI tarafından üretilebilir. AI başarısızlık kanıtından revizyon önerebilir; doğrulama kararını test motoru verir. Sonraki aşamada dayanıklılık ve kaynak tüketimi ölçülür, başarılı sonuçtan insan onaylı GitOps PR hazırlanır.
+
+Önerilen, henüz kesinleşmemiş roller:
+- Go + Kubebuilder/controller-runtime: controller, CRD, durum yönetimi.
+- Kind: yerel ve geçici deney cluster'ı; ilk entegrasyon aşamasında cluster yaşam döngüsünü yerel runner yönetebilir. Controller'ın Docker socket'ine erişmesi gerekmez.
+- Doğrudan belirlenmiş smoke test ve hedef manifest kontrolü: ilk sürümün doğrulama motoru.
+- Kyverno, k6, OpenTelemetry, Chaos Mesh, OpenCost, GitHub API, Helm ve LLM: ihtiyaç oluştuğu milestone'da değerlendirilir.
+- Başlangıçta tek repo ve küçük Go bileşenleri. Dashboard, merkezi DB ve mesaj kuyruğu şimdilik yok.
+3. İlk deney: başarı tanımı
+Demo uygulaması sadece sentetik veriyle çalışır, başlatılırken /tmp altında dosya oluşturmayı zorunlu tutar ve bir HTTP smoke endpoint'i sunar.
+Koşul	Beklenen güvenlik değerlendirmesi	Beklenen işlevsellik	Beklenen verdict
+Baseline: root FS yazılabilir	Hedef ihlal mevcut	Smoke başarılı	Sağlıklı başlangıç, yama onayı değil
+A: salt okunur root FS	Hedef ihlal giderilmiş	Uygulama başlamaz / smoke başarısız; hata kanıtı	FAIL
+B: salt okunur root FS + sınırlı emptyDir ile /tmp	Hedef ihlal giderilmiş	Smoke başarılı	PASS (yalnızca MVP kontrolleri)
+Baseline sağlıksız / ortam hatası / kanıt eksik	Belirli olmayabilir	Belirli olmayabilir	INCONCLUSIVE
+Bu tablo hipotezdir, ölçüm sonucu değildir. A ve B aynı image, giriş verisi ve test prosedürü ile ayrı temiz deneylerde değerlendirilir; candidate'ın gerçekten uygulandığı doğrulanır. emptyDir istisnasının izin verilen güvenlik politikalarına uygunluğu ayrıca kontrol edilir. Gerçek cluster üzerinde test edilince beklenen ve gözlenen sonuçlar belgelenir.
+
+Kanıt taslağı:
+- Run ID, zaman, test ortamı kimliği, image ve manifest/patch özeti veya hash'i.
+- Baseline ve adayın hedef politika, readiness ve HTTP smoke kontrol sonuçları.
+- Hata kayıtları güvenli biçimde, hassas değerler çıkarılarak; eşikler ve timeout.
+- PASS, FAIL veya INCONCLUSIVE ve karar gerekçesi; temizleme sonucu.
+- Dayanıklılık ve maliyet ilk sürümde NOT_RUN; bunların geçildiği veya tam güvenlik sağlandığı iddia edilmez.
+4. Milestone'lar
+M0 — Plan ve ortam incelemesi (tamamlandı, 2026-12-22)
+- [x] Proje adı ve amaç belirlendi.
+- [x] CLAUDE.md ve bu başlangıç planı hazırlandı.
+- [x] VS Code'da repo kökü açıldı ve Claude Code plan modunda çalışıldı.
+- [x] Go, Docker, Git, kubectl, Kind ve Kubebuilder durumu sadece sürüm/kurulum kontrolüyle incelendi; disk ve RAM kontrol edildi. Hiçbir cluster'a bağlanılmadı. Bulgular: bölüm 7.
+- [x] Go module yolu, desteklenen sürümler ve sandbox yaklaşımı Mert ile kararlaştırıldı; lisans kararı yayına kadar ertelendi. Kararlar: bölüm 5.
+- [x] M1 için dosya ağacı, test planı, güvenlik sınırları ve kabul ölçütleri oluşturuldu: bölüm 8.
+Çıkış kriteri: Mert, ilk uygulama planını onayladı (2026-12-22). Kod yazılmadı. M1 uygulaması ayrı onay gerektirir.
+M1 — Yerel doğrulama çekirdeği: manuel ve otomasyona uygun demo (ayrıntılı plan: bölüm 8)
+- [x] Küçük Go demo servisi, container image'ı, bir baseline manifesti ve iki aday patch (A, B).
+- [ ] Yerel ve ayrı Kind test ortamı; yalnız sentetik veri ve test kaynakları, explicit kubeconfig/context, dış erişim sınırları.
+- [ ] Baseline önce sağlıklı olmalı; iki aday aynı test prosedüründe değerlendirilir.
+- [ ] Hedef güvenlik ayarının kontrolü, readiness + anlamlı HTTP smoke testi, hata kayıtları, bounded timeout ve temizleme.
+- [ ] Gözlenen sonuçları ve nedenlerini JSON/Markdown biçiminde raporla; başarısız altyapı/eksik veri PASS olmasın.
+Çıkış kriteri: Komutlar dokümante, deney tekrar edilebilir, gözlenen A=FAIL ve B=PASS (MVP kapsamı), sağlıksız baseline=INCONCLUSIVE; yalnız sahip olunan test kaynakları temizleniyor. Beklenen sonuç farklıysa gerekçesi incelenir ve raporlanır.
+M2 — Kubernetes operatörü
+- [ ] Kubebuilder ile onaylı module/API group ve bir CRD (ör. ValidationRun) oluştur; henüz API adı kesin değil.
+- [ ] Spec'te deney girdisi, timeout ve sandbox referansı; status'ta phase, conditions, verdict ve evidence referansı.
+- [ ] Reconciliation durumları: Pending → Baseline → Candidate → Evaluating → terminal sonuç; temizleme ayrıca güvenilir biçimde izlenir.
+- [ ] Deneme kimliği, idempotency, retry/timeout, yarım kalan çalışmanın yeniden başlatılması ve finalizer/temizlik planı.
+- [ ] İlk doğrulama çekirdeğini operatör üzerinden tetikle. Gereksiz ayrı servis oluşturma; shell/Docker yetkisini controller'a verme.
+Çıkış kriteri: Bir CR oluşturarak aynı başarısız ve başarılı deneyler tekrar edilebiliyor; controller restart/reconcile durumunda çift deney oluşturmuyor; testler ve kubectl get/describe ile sonuç görülebiliyor.
+M3 — Policy entegrasyonu
+- [ ] Kyverno bulgularını normalleştir; ilk etapta yalnız seçili policy ve Deployment.
+- [ ] Hedef ihlalin gerçekten giderildiğini, yeni yasaklı ayar gelmediğini doğrula.
+- [ ] Tekrarlanabilir farklı güvenlik konfigürasyonu vakaları ekle.
+M4 — AI geri bildirim döngüsü
+- [ ] Manuel yama yerine sınırlı, sağlayıcıdan bağımsız aday üretimi.
+- [ ] Redakte edilmiş hata kanıtıyla revizyon önerisi; strict schema, izinli alanlar, politika kontrolü, maksimum deneme sayısı.
+- [ ] Başarısız yamanın güvenlik kontrolünü gevşeterek başarı hilesine dönmesini engelle; AI'nin karar vermemesini test et.
+- [ ] Tek turlu ve geri bildirimli yaklaşımları aynı koşullarda karşılaştır; gerçekleşmeyen ölçümü yazma.
+M5 — Dayanıklılık ve kaynak etkisi
+- [ ] k6 veya eşdeğer kontrollü yük ile baseline/candidate kıyası.
+- [ ] İlk chaos senaryosu: yalnız sandbox'a ait pod kaybı ve toparlanma süresi; node/ağ karmaşıklığı sonra.
+- [ ] CPU/RAM/istek başına kaynak tüketimi; tekrarlar ve eşikler önceden tanımlanır. OpenCost eklenirse maliyet tahmini ile gerçek faturayı ayır.
+- [ ] Güvenlik ve zorunlu üç doğrulama geçidi (işlevsellik, dayanıklılık, kaynak) birlikte geçerse tam-kapsam verdict üret.
+M6 — Teslim ve açık kaynak portföy
+- [ ] Helm kurulumu ve minimum RBAC. İsteğe bağlı olarak GitHub PR teslimi, ayrı onaylı GitHub yetkisi, production deploy yok.
+- [ ] GitOps PR'a manifest diff, gerçek evidence ve sınırlamalar dahil et; stale source/commit kontrolünü planla.
+- [ ] README, kurulum, mimari, tekrar edilebilir demo, gerçek benchmark yöntemi, testler ve lisans.
+- [ ] CV ve GitHub'da yalnız gerçekleştirilmiş özellikleri/ölçümleri belirt; özgünlük iddialarını ayrıca araştır.
+5. Kararlar
+Verilen kararlar (2026-12-22; sürümler aynı gün resmi kaynaklardan kontrol edildi):
+- Module yolu: github.com/fahrimert/kube-verdict-2. Mert aynı projeyi Codex ile de geliştiriyor ve sonuçları karşılaştıracak; karşılaştırmanın bağımsız kalması için diğer uygulamaya bakılmaz.
+- İzolasyon: her çalıştırmada yeni bir Kind cluster, her koşul (baseline, A, B) için yeni namespace. Koşullar aynı node'da kıyaslanır, temizlik tek cluster'ı silmektir.
+- Aday biçimi: tek baseline manifesti + strategic merge patch. Image ve diğer alanlar yapısal olarak aynı kalır.
+- Go: go.mod içinde go 1.26.0 ve toolchain go1.27.5. controller-runtime 0.25 en az Go 1.26 ister; Go yalnızca son iki ana sürümü desteklediği için 1.28 çıkınca 1.26 destekten düşer.
+- Kind: v0.33.0, proje içindeki bin/ klasöründe. Yerleşik NetworkPolicy desteği v0.24 ile geldi; sistemdeki 0.20 yetersiz ama değiştirilmeyecek.
+- Node image: kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed. Kind'ın varsayılanı 1.37.0, ancak kurulu kubectl 1.35 yalnızca bir minor farkla destekleniyor.
+- Kubernetes kütüphaneleri: client-go ve apimachinery v0.37.x. M2 için hedef Kubebuilder v4.16 ve controller-runtime v0.25 aynı hattı kullanıyor.
+- CLI ve testler: standart kütüphane (flag, testing). Lint: golangci-lint v2, bin/ altında sabit sürüm.
+- M1 biçimi: yerel Go CLI. Güvenlik kontrolü kendi Go kodumuz; Pod Security Standards readOnlyRootFilesystem ayarını kapsamıyor. Smoke testi API server proxy'siyle, kanıt runs/<run-id>/ altında JSON ve Markdown.
+
+Açık kararlar:
+- Open source lisansı: yayına kadar ertelendi; repo herkese açılmadan önce seçilecek. Yayın kararı ayrıca Mert'in onayını gerektirir.
+- API group, ilk CRD ismi (ValidationRun geçici öneri), spec ve status sözleşmesi: M2 öncesi tasarlanacak.
+- M2'de kontrol cluster'ı ile deney cluster'ının ayrılması ve deney kubeconfig'inin controller'a verilme yöntemi: M2 öncesi tasarlanacak.
+- AI sağlayıcısı, retry limitleri, performans threshold'ları: ilgili aşamada seçilecek.
+6. İlerleme ve karar kaydı
+Tarih	Durum	Karar / kanıt
+2026-12-21	M0 taslak	Ad KubeVerdict; repo adı kube-verdict. İlk hedef izole runtime doğrulaması, AI daha sonra. AGENTS.md ve PLANS.md oluşturuldu. Kod/benchmark yok.
+2026-12-22	M0 tamamlandı	Salt okunur ortam incelemesi yapıldı, bölüm 5'teki kararlar verildi, M1 planı (bölüm 8) onaylandı. Repo adı kube-verdict-2 oldu. Kod, git deposu, cluster veya benchmark yok.
+2026-12-22	M1 adım 1	Demo servisi, image, baseline ve iki patch hazır; unit testler geçti. Geçici Kind cluster'ında birer kez elle denendi: baseline hazır ve smoke başarılı; A çıkış kodu 1 ile kapandı (read-only file system); B hazır ve smoke başarılı. Bunlar elle gözlemdir, KubeVerdict verdict'i değildir.
+2026-12-22	Çalışma biçimi	Teknik kararları Claude verir ve sonra anlatır; test ve inceleme birlikte yapılır. Tüm adlar kube-verdict-2 ile başlar.
+Bir sonraki iş: M1 adım 2 (patch, izinli alan kontrolü, güvenlik kontrolü, verdict kuralları). Her adım tek satırlık bir commit ile kapanır.
+
+7. Ortam bulguları (2026-12-22, salt okunur)
+- Ubuntu 24.04, 16 çekirdek, 30 GB RAM (22 GB kullanılabilir), 24 GB boş disk (%88 dolu). Tek node'lu Kind için yeterli; disk izlenmeli.
+- Docker 29.2.1 (containerd image store), Go 1.22.2 (GOTOOLCHAIN=auto), Kind 0.20.0, kubectl 1.35.12, Helm, Git, gh ve make kurulu. Kubebuilder ve golangci-lint kurulu değil; Kubebuilder M2'ye kadar gerekmiyor.
+- Aktif kubectl context'i bir staging cluster'ı gösteriyor ve Kind varsayılan olarak ~/.kube/config dosyasını değiştiriyor. Runner bu dosyayı kullanmamalı.
+- Makinede bu projeye ait olmayan, durmuş bir Kind cluster'ı ve çalışan başka container'lar var; bunlara dokunulmaz.
+
+8. M1 uygulama planı (adım 1 tamamlandı)
+Mimari: kube-verdict-2 run ve kube-verdict-2 cleanup --run-id komutları olan yerel bir Go CLI. Kind ve Docker'ı alt süreç olarak yalnızca CLI çağırır. Doğrulama çekirdeği bir rest.Config alır; M2'de controller aynı çekirdeği Docker yetkisi olmadan kullanır.
+
+Dosya ağacı:
+- go.mod, Makefile, .gitignore (bin/, runs/)
+- cmd/kube-verdict-2/main.go: CLI, sinyal yönetimi, çıkış kodları
+- internal/sandbox/: Kind yaşam döngüsü, kubeconfig, sahiplik, image yükleme
+- internal/candidate/: patch uygulama, izinli alan kontrolü
+- internal/check/: readOnlyRootFilesystem ve smoke kontrolleri
+- internal/verify/: deney akışı ve verdict kuralları
+- internal/evidence/: JSON kanıt ve Markdown rapor
+- demo/app/: demo HTTP servisi ve Dockerfile
+- demo/manifests/: baseline.yaml, service.yaml, patch-a.yaml, patch-b.yaml
+- hack/manual-demo.sh: elle deneme betiği; verdict üretmez, CLI hazır olunca kaldırılabilir
+- test/e2e/: build tag'li gerçek Kind testleri
+
+Demo uygulaması: açılışta /tmp altına dosya yazar, yazamazsa hata koduyla çıkar. /smoke?nonce=X değeri /tmp'ye yazıp geri okur ve döndürür. Distroless, non-root, sentetik veri.
+
+Akış: ön kontrol → cluster → image yükleme → baseline → A → B → kanıt → temizlik. Baseline sağlıksızsa adaylar çalıştırılmaz. Her koşulda Pod cluster'dan geri okunur ve patch'in uygulandığı doğrulanır.
+
+Verdict kuralları:
+- PASS (yalnızca MVP kontrolleri): güvenlik kontrolü, readiness ve smoke geçti; kanıt tam.
+- FAIL: baseline sağlıklı ve container hata koduyla çıktı, smoke hatalı yanıt verdi veya aday hedef ihlali gidermedi.
+- INCONCLUSIVE: baseline sağlıksız; image, scheduling veya API hatası; nedeni kanıtlanamayan timeout; eksik kanıt.
+- İzinli olmayan alanı değiştiren patch çalıştırılmadan reddedilir. İzinli alanlar: container readOnlyRootFilesystem, /tmp mount'u ve sizeLimit içeren emptyDir.
+- Çıkış kodları: 0 = tüm adaylar PASS, 1 = en az bir FAIL, 2 = INCONCLUSIVE veya altyapı hatası.
+
+Kanıt: run ID, zamanlar, araç/node sürümleri, image kimliği, manifest ve patch SHA-256, kontrol sonuçları, Pod durumu, sınırlı log/olay kesiti, verdict gerekçesi, temizlik sonucu. Dayanıklılık ve maliyet NOT_RUN.
+
+Güvenlik sınırları:
+- Runner ~/.kube/config ve KUBECONFIG okumaz; Kind'ın create ve delete komutlarına çalıştırmaya özel --kubeconfig verilir.
+- İlk yazmadan önce API adresinin loopback ve context'in kind-kube-verdict-2-<run-id> olduğu doğrulanır; değilse durulur.
+- Yalnızca sahiplik kaydı bulunan kube-verdict-2-<run-id> cluster'ı silinir.
+- Namespace'lerde Pod Security restricted, varsayılan egress engeli ve kapalı service account token'ı.
+- Tüm adımlar timeout'lu; Ctrl-C sonrası temizlik ayrı bir context ile tamamlanır.
+- Kind node'ları ayrıcalıklıdır ve host kernel'ini paylaşır; güvenilmeyen kod için sandbox olduğu iddia edilmez.
+
+Adımlar:
+- [x] 1. Demo uygulaması, image ve image yükleme denemesi (en riskli nokta önce).
+- [ ] 2. Saf mantık: patch, allowlist, güvenlik kontrolü, verdict; tablo tabanlı testler.
+- [ ] 3. Sandbox yaşam döngüsü, sahiplik ve temizlik.
+- [ ] 4. Deney akışı, smoke testi ve kanıt raporu.
+- [ ] 5. E2E testleri ve kullanım dokümanı.
+
+Kabul ölçütleri (bölüm 4'teki M1 çıkış kriterine ek):
+- [ ] gofmt, go vet, lint, go test -race ./... ve build temiz.
+- [ ] Gerçek çalıştırmada A=FAIL (salt okunur dosya sistemi kanıtıyla) ve B=PASS. Farklıysa sonuç olduğu gibi raporlanır.
+- [ ] Var olmayan image'lı baseline INCONCLUSIVE verir.
+- [ ] Egress engeli Pod'dan Pod'a pozitif ve negatif kontrolle gösterilir.
+- [ ] ~/.kube/config özeti ve mevcut Kind cluster listesi çalıştırma öncesi ve sonrası aynı.
+- [ ] Yarıda kesilen çalıştırmadan sonra yalnızca o çalıştırmanın kaynakları temizlenir.
+- [ ] Bağımsız testler paralel çalışır; Kind e2e testleri aynı anda en fazla iki cluster kullanır.
+
+Riskler ve varsayımlar:
+- Image yükleme: Docker'ın containerd image store'u ile kind load docker-image sorunlu (kind issue #3795). Tek platformlu docker save + kind load image-archive 2026-12-22'de bu makinede denendi ve çalıştı.
+- NetworkPolicy'nin uygulandığı varsayılmaz, e2e'de ölçülür.
+- Varsayım: boş disk 5 GB altındaysa ön kontrol durur; timeout cluster için 3 dakika, koşul başına 90 saniye. Ölçümle ayarlanır.
