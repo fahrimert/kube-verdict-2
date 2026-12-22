@@ -23,28 +23,36 @@ const (
 	Failed  Result = "failed"
 )
 
+// MarshalText spells out Unknown in evidence files.
+func (r Result) MarshalText() ([]byte, error) {
+	if r == Unknown {
+		return []byte("unknown"), nil
+	}
+	return []byte(r), nil
+}
+
 // Observation is what was measured for one case, baseline or candidate.
 type Observation struct {
 	// InfraError describes a problem outside the application, such as an image,
 	// scheduling or API error. Empty means none was seen.
-	InfraError string
+	InfraError string `json:"infraError,omitempty"`
 	// Applied tells whether the live Pod carries the intended configuration.
-	Applied Result
+	Applied Result `json:"applied"`
 	// Security tells whether the live Pod passes the target security check.
-	Security Result
+	Security Result `json:"security"`
 	// Ready tells whether the Pod became ready in time.
-	Ready Result
+	Ready Result `json:"ready"`
 	// ExitCode is the last non-zero container exit code, or 0 if none was seen.
-	ExitCode int32
+	ExitCode int32 `json:"exitCode"`
 	// Smoke tells whether the application answered the smoke test correctly.
 	// Failed means it answered wrongly; no answer at all is Unknown.
-	Smoke Result
+	Smoke Result `json:"smoke"`
 }
 
 // Decision is a verdict with the reason for it.
 type Decision struct {
-	Verdict Verdict
-	Reason  string
+	Verdict Verdict `json:"verdict"`
+	Reason  string  `json:"reason"`
 }
 
 // BaselineProblem explains why a baseline cannot be used for a comparison. It

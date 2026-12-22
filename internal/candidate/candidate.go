@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/strategicpatch"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	strictjson "sigs.k8s.io/json"
@@ -40,14 +41,33 @@ type Candidate struct {
 
 // ParseBaseline reads exactly one apps/v1 Deployment from YAML.
 func ParseBaseline(data []byte) (*appsv1.Deployment, error) {
-	deployment, err := decode(data)
-	if err != nil {
+	deployment := &appsv1.Deployment{}
+	if err := decode(data, deployment); err != nil {
 		return nil, fmt.Errorf("baseline: %w", err)
 	}
 	if deployment.APIVersion != "apps/v1" || deployment.Kind != "Deployment" {
 		return nil, fmt.Errorf("baseline: want apps/v1 Deployment, got %q %q", deployment.APIVersion, deployment.Kind)
 	}
+	// Only one Pod is observed per case, so more replicas would go unchecked.
+	if replicas := deployment.Spec.Replicas; replicas != nil && *replicas != 1 {
+		return nil, fmt.Errorf("baseline: want 1 replica, got %d", *replicas)
+	}
 	return deployment, nil
+}
+
+// ParseService reads exactly one v1 Service with at least one port from YAML.
+func ParseService(data []byte) (*corev1.Service, error) {
+	service := &corev1.Service{}
+	if err := decode(data, service); err != nil {
+		return nil, fmt.Errorf("service: %w", err)
+	}
+	if service.APIVersion != "v1" || service.Kind != "Service" {
+		return nil, fmt.Errorf("service: want v1 Service, got %q %q", service.APIVersion, service.Kind)
+	}
+	if len(service.Spec.Ports) == 0 {
+		return nil, errors.New("service: want at least one port")
+	}
+	return service, nil
 }
 
 // Build applies a strategic merge patch, written as YAML, to the baseline.
@@ -55,7 +75,7 @@ func ParseBaseline(data []byte) (*appsv1.Deployment, error) {
 func Build(baseline *appsv1.Deployment, patch []byte) (*Candidate, error) {
 	// Strict decoding catches misspelled fields, which would otherwise be
 	// dropped silently, and patch directives such as "$patch: delete".
-	if _, err := decode(patch); err != nil {
+	if err := decode(patch, &appsv1.Deployment{}); err != nil {
 		return nil, fmt.Errorf("patch: %w", err)
 	}
 	patchJSON, err := yaml.YAMLToJSON(patch)
@@ -94,7 +114,7 @@ func Build(baseline *appsv1.Deployment, patch []byte) (*Candidate, error) {
 
 // decode strictly reads one YAML document. A second document is an error
 // because the YAML decoder would ignore it without saying so.
-func decode(data []byte) (*appsv1.Deployment, error) {
+func decode(data []byte, into any) error {
 	reader := utilyaml.NewYAMLReader(bufio.NewReader(bytes.NewReader(data)))
 	documents := 0
 	for {
@@ -103,24 +123,23 @@ func decode(data []byte) (*appsv1.Deployment, error) {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("read YAML: %w", err)
+			return fmt.Errorf("read YAML: %w", err)
 		}
 		if len(bytes.TrimSpace(document)) > 0 {
 			documents++
 		}
 	}
 	if documents != 1 {
-		return nil, fmt.Errorf("want exactly one YAML document, got %d", documents)
+		return fmt.Errorf("want exactly one YAML document, got %d", documents)
 	}
-	deployment := &appsv1.Deployment{}
 	asJSON, err := yaml.YAMLToJSONStrict(data)
 	if err != nil {
-		return nil, fmt.Errorf("read YAML: %w", err)
+		return fmt.Errorf("read YAML: %w", err)
 	}
-	if err := unmarshalStrict(asJSON, deployment); err != nil {
-		return nil, fmt.Errorf("decode YAML: %w", err)
+	if err := unmarshalStrict(asJSON, into); err != nil {
+		return fmt.Errorf("decode YAML: %w", err)
 	}
-	return deployment, nil
+	return nil
 }
 
 // unmarshalStrict matches field names case-sensitively, as the Kubernetes API

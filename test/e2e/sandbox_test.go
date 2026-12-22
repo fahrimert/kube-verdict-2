@@ -29,6 +29,8 @@ const (
 var (
 	repoRoot = must(filepath.Abs("../.."))
 	kindPath = filepath.Join(repoRoot, "bin", "kind")
+	// cliPath is built by 'make e2e'.
+	cliPath = filepath.Join(repoRoot, "bin", "kube-verdict-2")
 )
 
 func must[T any](value T, err error) T {
@@ -165,13 +167,9 @@ func TestKilledRunner(t *testing.T) {
 		t.Fatal("nothing was left behind, so this test proves nothing")
 	}
 
-	cli := filepath.Join(t.TempDir(), "kube-verdict-2")
-	if out, err := exec.Command("go", "build", "-o", cli, "../../cmd/kube-verdict-2").CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
 	cleanup := func(args ...string) string {
 		args = append([]string{"cleanup", "--runs-dir", runsDir, "--kind", kindPath}, args...)
-		out, err := exec.Command(cli, args...).CombinedOutput()
+		out, err := exec.Command(cliPath, args...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("cleanup: %v\n%s", err, out)
 		}

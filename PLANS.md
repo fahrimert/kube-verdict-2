@@ -1,7 +1,7 @@
 KubeVerdict — Proje planı
 Repo: kube-verdict-2
 Çalışma adı: KubeVerdict (Kanıtlı Yama, önceki çalışma adı PatchProof)
-Durum: 22 Aralık 2026 — M0 ve M1 adım 1-3 tamamlandı. Demo, karar kuralları ve test cluster'ı yönetimi hazır; bunları birleştiren deney akışı henüz yok.
+Durum: 22 Aralık 2026 — M0 ve M1 adım 1-4 tamamlandı. kube-verdict-2 run komutu demoyu uçtan uca deneyip rapor yazıyor; kalan e2e testleri ve kullanım dokümanı adım 5'te.
 Çalışma biçimi: Bir milestone planla → Mert onaylasın → uygula ve test et → sonuçları yaz → dur.
 Don't trust the patch. Trust the evidence.
 
@@ -117,7 +117,8 @@ Tarih	Durum	Karar / kanıt
 2026-12-22	Çalışma biçimi	Teknik kararları Claude verir ve sonra anlatır; test ve inceleme birlikte yapılır. Tüm adlar kube-verdict-2 ile başlar.
 2026-12-22	M1 adım 2	Patch uygulama, izinli alan kontrolü, güvenlik kontrolü ve verdict kuralları yazıldı; unit test, race ve lint temiz, cluster kullanılmadı. Ek kararlar: emptyDir üst sınırı 64Mi; bellek tabanlı emptyDir yasak; tanınmayan veya harfi yanlış alanlar reddedilir; 128, 137 ve 143 çıkış kodları uygulamanın suçu sayılmaz ve INCONCLUSIVE verir.
 2026-12-22	M1 adım 3	Test cluster'ını açma, kimliğini doğrulama, image yükleme ve silme yazıldı; kube-verdict-2 cleanup komutu eklendi. Sahiplik kaydı cluster'dan önce yazılır, kaydı olmayan cluster silinmez. Gerçek Kind testleri geçti: normal kullanım, iptal ve SIGKILL; iki kesinti testi ayrıca beşer kez tekrarlandı, container veya volume kalmadı. Testler kullanıcının kubeconfig'inin ve cluster listesinin değişmediğini de denetliyor.
-Bir sonraki iş: M1 adım 4 (deney akışı, smoke testi ve kanıt raporu). Her adım tek satırlık bir commit ile kapanır.
+2026-12-22	M1 adım 4	kube-verdict-2 run komutu: cluster açar, baseline ve adayları sırayla dener, karar verir, evidence.json ve report.md yazar, cluster'ı siler. Gerçek Kind'da gözlenen: A=FAIL (çıkış kodu 1, read-only file system), B=PASS; var olmayan image'da INCONCLUSIVE. Loglarda parola benzeri değerler basit bir desenle gizlenir, bu gerçek sistem logları için yeterli sayılmaz. MVP sınırı: baseline tek replica olmalı. hack/manual-demo.sh kaldırıldı; inceleme için --keep var.
+Bir sonraki iş: M1 adım 5 (egress engeli ve çalıştırma sırasında kesinti e2e testleri, README). Her adım tek satırlık bir commit ile kapanır.
 
 7. Ortam bulguları (2026-12-22, salt okunur)
 - Ubuntu 24.04, 16 çekirdek, 30 GB RAM (22 GB kullanılabilir), 24 GB boş disk (%88 dolu). Docker verisi ayrı bir bölümde (/mnt/data, 14 GB boş). Tek node'lu Kind için yeterli; iki disk de izlenmeli.
@@ -125,7 +126,7 @@ Bir sonraki iş: M1 adım 4 (deney akışı, smoke testi ve kanıt raporu). Her 
 - Aktif kubectl context'i bir staging cluster'ı gösteriyor ve Kind varsayılan olarak ~/.kube/config dosyasını değiştiriyor. Runner bu dosyayı kullanmamalı.
 - Makinede bu projeye ait olmayan, durmuş bir Kind cluster'ı ve çalışan başka container'lar var; bunlara dokunulmaz.
 
-8. M1 uygulama planı (adım 1-3 tamamlandı)
+8. M1 uygulama planı (adım 1-4 tamamlandı)
 Mimari: kube-verdict-2 run ve kube-verdict-2 cleanup --run-id komutları olan yerel bir Go CLI. Kind ve Docker'ı alt süreç olarak yalnızca CLI çağırır. Doğrulama çekirdeği bir rest.Config alır; M2'de controller aynı çekirdeği Docker yetkisi olmadan kullanır.
 
 Dosya ağacı:
@@ -138,7 +139,6 @@ Dosya ağacı:
 - internal/evidence/: JSON kanıt ve Markdown rapor
 - demo/app/: demo HTTP servisi ve Dockerfile
 - demo/manifests/: baseline.yaml, service.yaml, patch-a.yaml, patch-b.yaml
-- hack/manual-demo.sh: elle deneme betiği; verdict üretmez, CLI hazır olunca kaldırılabilir
 - test/e2e/: build tag'li gerçek Kind testleri
 
 Demo uygulaması: açılışta /tmp altına dosya yazar, yazamazsa hata koduyla çıkar. /smoke?nonce=X değeri /tmp'ye yazıp geri okur ve döndürür. Distroless, non-root, sentetik veri.
@@ -166,13 +166,13 @@ Adımlar:
 - [x] 1. Demo uygulaması, image ve image yükleme denemesi (en riskli nokta önce).
 - [x] 2. Saf mantık: patch, allowlist, güvenlik kontrolü, verdict; tablo tabanlı testler.
 - [x] 3. Sandbox yaşam döngüsü, sahiplik ve temizlik.
-- [ ] 4. Deney akışı, smoke testi ve kanıt raporu.
+- [x] 4. Deney akışı, smoke testi ve kanıt raporu.
 - [ ] 5. E2E testleri ve kullanım dokümanı.
 
 Kabul ölçütleri (bölüm 4'teki M1 çıkış kriterine ek):
 - [ ] gofmt, go vet, lint, go test -race ./... ve build temiz.
-- [ ] Gerçek çalıştırmada A=FAIL (salt okunur dosya sistemi kanıtıyla) ve B=PASS. Farklıysa sonuç olduğu gibi raporlanır.
-- [ ] Var olmayan image'lı baseline INCONCLUSIVE verir.
+- [x] Gerçek çalıştırmada A=FAIL (salt okunur dosya sistemi kanıtıyla) ve B=PASS. Farklıysa sonuç olduğu gibi raporlanır.
+- [x] Var olmayan image'lı baseline INCONCLUSIVE verir.
 - [ ] Egress engeli Pod'dan Pod'a pozitif ve negatif kontrolle gösterilir.
 - [ ] ~/.kube/config özeti ve mevcut Kind cluster listesi çalıştırma öncesi ve sonrası aynı.
 - [x] Yarıda kesilen çalıştırmadan sonra yalnızca o çalıştırmanın kaynakları temizlenir.

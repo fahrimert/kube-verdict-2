@@ -1,0 +1,188 @@
+// Package evidence writes down what a run did, saw and concluded.
+package evidence
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/fahrimert/kube-verdict-2/internal/verify"
+)
+
+const (
+	schemaVersion = "kube-verdict-2/v1alpha1"
+	jsonFile      = "evidence.json"
+	markdownFile  = "report.md"
+
+	scope = "PASS means that the checks in this report passed under the recorded test conditions. " +
+		"It does not prove that a patch is safe in another environment."
+)
+
+// Report is the full record of one run.
+type Report struct {
+	SchemaVersion string      `json:"schemaVersion"`
+	Scope         string      `json:"scope"`
+	RunID         string      `json:"runID"`
+	StartedAt     time.Time   `json:"startedAt"`
+	FinishedAt    time.Time   `json:"finishedAt"`
+	Environment   Environment `json:"environment"`
+	Inputs        []Input     `json:"inputs"`
+	// Error is a problem that kept the experiment from running.
+	Error      string                   `json:"error,omitempty"`
+	Baseline   *verify.CaseResult       `json:"baseline,omitempty"`
+	Candidates []verify.CandidateResult `json:"candidates"`
+	// NotRun lists checks that KubeVerdict plans but did not perform.
+	NotRun  []string `json:"notRun"`
+	Cleanup string   `json:"cleanup"`
+}
+
+// Environment identifies the test conditions.
+type Environment struct {
+	Cluster           string `json:"cluster"`
+	KindVersion       string `json:"kindVersion"`
+	NodeImage         string `json:"nodeImage"`
+	KubernetesVersion string `json:"kubernetesVersion,omitempty"`
+}
+
+// Input is a file that went into the run.
+type Input struct {
+	Role   string `json:"role"`
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
+// New starts a report.
+func New(runID string, environment Environment) *Report {
+	return &Report{
+		SchemaVersion: schemaVersion,
+		Scope:         scope,
+		RunID:         runID,
+		StartedAt:     time.Now().UTC(),
+		Environment:   environment,
+		NotRun:        []string{"resilience", "resource cost"},
+	}
+}
+
+// AddInput records a file by its content.
+func (r *Report) AddInput(role, path string, data []byte) {
+	r.Inputs = append(r.Inputs, Input{role, path, fmt.Sprintf("%x", sha256.Sum256(data))})
+}
+
+// Write stores the report as JSON and Markdown and returns the Markdown path.
+func (r *Report) Write(dir string) (string, error) {
+	data, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return "", fmt.Errorf("encode evidence: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, jsonFile), append(data, '\n'), 0o600); err != nil {
+		return "", fmt.Errorf("write evidence: %w", err)
+	}
+	path := filepath.Join(dir, markdownFile)
+	if err := os.WriteFile(path, []byte(r.markdown()), 0o600); err != nil {
+		return "", fmt.Errorf("write report: %w", err)
+	}
+	return path, nil
+}
+
+func (r *Report) markdown() string {
+	var b strings.Builder
+	line := func(format string, args ...any) { _, _ = fmt.Fprintf(&b, format+"\n", args...) }
+
+	line("# KubeVerdict report %s\n", r.RunID)
+	line("| Candidate | Verdict | Reason |\n|---|---|---|")
+	for _, candidate := range r.Candidates {
+		line("| %s | **%s** | %s |", cell(candidate.Name), candidate.Verdict, cell(candidate.Reason))
+	}
+	line("\n%s\n", r.Scope)
+	if r.Error != "" {
+		line("The experiment did not run to the end:\n\n%s\n", indent(r.Error))
+	}
+
+	line("## Checks\n")
+	line("| Case | Patch applied | Security setting | Ready | Exit code | Smoke test |\n|---|---|---|---|---|---|")
+	cases := r.cases()
+	for _, c := range cases {
+		o := c.Observation
+		line("| %s | %s | %s | %s | %d | %s |", cell(c.Name), text(o.Applied), text(o.Security), text(o.Ready), o.ExitCode, text(o.Smoke))
+	}
+	line("\nThe baseline is expected to fail the security check: that is the finding to fix.")
+
+	for _, c := range cases {
+		line("\n## Case: %s\n", c.Name)
+		line("- Namespace: `%s`", c.Namespace)
+		line("- Duration: %s", c.FinishedAt.Sub(c.StartedAt).Round(100*time.Millisecond))
+		if c.Observation.InfraError != "" {
+			line("- Infrastructure error: %s", cell(c.Observation.InfraError))
+		}
+		if pod := c.Details.Pod; pod != nil {
+			line("- Pod: `%s`, phase %s, %d restarts", pod.Name, pod.Phase, pod.Restarts)
+			for _, name := range slices.Sorted(maps.Keys(pod.ImageIDs)) {
+				line("- Image of `%s`: `%s`", name, pod.ImageIDs[name])
+			}
+		}
+		if len(c.Details.WritableRootContainers) > 0 {
+			line("- Containers with a writable root filesystem: %s", strings.Join(c.Details.WritableRootContainers, ", "))
+		}
+		if len(c.Details.MissingFields) > 0 {
+			line("- Fields missing on the live Pod: %s", strings.Join(c.Details.MissingFields, ", "))
+		}
+		if c.Details.Smoke != "" {
+			line("- Smoke test: %s", cell(c.Details.Smoke))
+		}
+		for _, log := range c.Details.Logs {
+			line("\nLog of `%s`:\n\n%s", log.Container, indent(log.Text))
+		}
+		if len(c.Details.Events) > 0 {
+			line("\nEvents:\n\n%s", indent(strings.Join(c.Details.Events, "\n")))
+		}
+	}
+
+	line("\n## Conditions\n")
+	line("- Started: %s", r.StartedAt.Format(time.RFC3339))
+	line("- Finished: %s", r.FinishedAt.Format(time.RFC3339))
+	line("- Cluster: `%s`", r.Environment.Cluster)
+	line("- Kubernetes: %s", text(r.Environment.KubernetesVersion))
+	line("- Kind: %s, node image `%s`", r.Environment.KindVersion, r.Environment.NodeImage)
+	for _, input := range r.Inputs {
+		line("- %s: `%s`, SHA-256 `%s`", input.Role, input.Path, input.SHA256)
+	}
+	line("- Not run: %s", strings.Join(r.NotRun, ", "))
+	line("- Cleanup: %s", cell(r.Cleanup))
+	return b.String()
+}
+
+func (r *Report) cases() []verify.CaseResult {
+	var cases []verify.CaseResult
+	if r.Baseline != nil {
+		cases = append(cases, *r.Baseline)
+	}
+	for _, candidate := range r.Candidates {
+		if candidate.Case != nil {
+			cases = append(cases, *candidate.Case)
+		}
+	}
+	return cases
+}
+
+func text[T ~string](value T) string {
+	if value == "" {
+		return "unknown"
+	}
+	return string(value)
+}
+
+// cell keeps text from the cluster on one line and inside its table cell.
+func cell(value string) string {
+	return strings.ReplaceAll(strings.Join(strings.Fields(value), " "), "|", `\|`)
+}
+
+// indent makes a code block that its content cannot close.
+func indent(value string) string {
+	return "    " + strings.ReplaceAll(strings.TrimSpace(value), "\n", "\n    ")
+}

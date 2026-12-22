@@ -16,11 +16,14 @@ import (
 )
 
 const (
-	exitOK    = 0
-	exitError = 2
+	exitOK    = 0 // every candidate passed
+	exitFail  = 1 // at least one candidate failed
+	exitError = 2 // no conclusion, or the command itself failed
 )
 
 const usage = `Usage:
+  kube-verdict-2 run --baseline FILE --service FILE --patch FILE [--patch FILE ...]
+                                         verify patches in a throwaway test cluster
   kube-verdict-2 cleanup                 list runs that left a test cluster behind
   kube-verdict-2 cleanup --run-id ID     delete the test cluster of one run
 `
@@ -32,11 +35,20 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "cleanup" {
+	command := ""
+	if len(args) > 0 {
+		command = args[0]
+	}
+	code, err := exitOK, error(nil)
+	switch command {
+	case "run":
+		code, err = runExperiment(ctx, args[1:], stdout, stderr)
+	case "cleanup":
+		err = cleanup(ctx, args[1:], stdout, stderr)
+	default:
 		_, _ = fmt.Fprint(stderr, usage)
 		return exitError
 	}
-	err := cleanup(ctx, args[1:], stdout, stderr)
 	if errors.Is(err, flag.ErrHelp) {
 		return exitOK
 	}
@@ -44,15 +56,23 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
 		return exitError
 	}
-	return exitOK
+	return code
+}
+
+// sandboxFlags adds the flags that both commands share. The result is filled
+// in once the flags are parsed.
+func sandboxFlags(flags *flag.FlagSet, log io.Writer) *sandbox.Config {
+	cfg := &sandbox.Config{Log: log}
+	flags.StringVar(&cfg.RunsDir, "runs-dir", "runs", "directory that holds run data")
+	flags.StringVar(&cfg.KindPath, "kind", filepath.Join("bin", "kind"), "path to the Kind binary")
+	return cfg
 }
 
 func cleanup(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("cleanup", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	runID := flags.String("run-id", "", "run whose test cluster to delete")
-	runsDir := flags.String("runs-dir", "runs", "directory that holds run data")
-	kindPath := flags.String("kind", filepath.Join("bin", "kind"), "path to the Kind binary")
+	cfg := sandboxFlags(flags, stdout)
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -60,11 +80,10 @@ func cleanup(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
 
-	cfg := sandbox.Config{KindPath: *kindPath, RunsDir: *runsDir, Log: stdout}
 	if *runID != "" {
-		return sandbox.Cleanup(ctx, cfg, *runID)
+		return sandbox.Cleanup(ctx, *cfg, *runID)
 	}
-	runs, err := sandbox.Leftovers(cfg)
+	runs, err := sandbox.Leftovers(*cfg)
 	if err != nil {
 		return err
 	}

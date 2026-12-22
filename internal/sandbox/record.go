@@ -42,7 +42,8 @@ func validateRunID(runID string) error {
 	return nil
 }
 
-func clusterName(runID string) string { return clusterPrefix + runID }
+// ClusterName returns the name of the test cluster that belongs to a run.
+func ClusterName(runID string) string { return clusterPrefix + runID }
 
 func writeNewRecord(cfg Config, runID string) error {
 	if err := os.MkdirAll(cfg.RunsDir, 0o700); err != nil {
@@ -54,7 +55,7 @@ func writeNewRecord(cfg Config, runID string) error {
 	}
 	return saveRecord(cfg, record{
 		RunID:     runID,
-		Cluster:   clusterName(runID),
+		Cluster:   ClusterName(runID),
 		NodeImage: NodeImage,
 		CreatedAt: time.Now().UTC(),
 	})
@@ -72,7 +73,7 @@ func readRecord(cfg Config, runID string) (record, error) {
 	if err := json.Unmarshal(data, &r); err != nil {
 		return r, fmt.Errorf("run %s: %w: %w", runID, ErrNotOwned, err)
 	}
-	if r.RunID != runID || r.Cluster != clusterName(runID) {
+	if r.RunID != runID || r.Cluster != ClusterName(runID) {
 		return r, fmt.Errorf("run %s: %w: the record names run %q and cluster %q", runID, ErrNotOwned, r.RunID, r.Cluster)
 	}
 	return r, nil

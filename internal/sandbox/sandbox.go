@@ -82,7 +82,7 @@ func Create(ctx context.Context, cfg Config, runID string) (*Sandbox, error) {
 		return nil, fmt.Errorf("preflight: %w", err)
 	}
 
-	cluster := clusterName(runID)
+	cluster := ClusterName(runID)
 	exists, err := clusterExists(ctx, cfg, cluster)
 	if err != nil {
 		return nil, err
@@ -107,7 +107,7 @@ func Create(ctx context.Context, cfg Config, runID string) (*Sandbox, error) {
 }
 
 func start(ctx context.Context, cfg Config, runID string) (*rest.Config, error) {
-	cluster, kubeconfig := clusterName(runID), cfg.kubeconfig(runID)
+	cluster, kubeconfig := ClusterName(runID), cfg.kubeconfig(runID)
 	_, err := run(ctx, cfg.KindPath, "create", "cluster",
 		"--name", cluster,
 		"--image", NodeImage,
@@ -147,6 +147,9 @@ func (s *Sandbox) LoadImage(ctx context.Context, image string) error {
 	return nil
 }
 
+// Kubeconfig returns the path of the file that gives access to this cluster.
+func (s *Sandbox) Kubeconfig() string { return s.cfg.kubeconfig(s.RunID) }
+
 // Delete removes the cluster. It also works after ctx was cancelled.
 func (s *Sandbox) Delete(ctx context.Context) error {
 	return Cleanup(ctx, s.cfg, s.RunID)
@@ -161,7 +164,7 @@ func Cleanup(ctx context.Context, cfg Config, runID string) error {
 	if _, err := readRecord(cfg, runID); err != nil {
 		return err
 	}
-	cfg.logf("deleting test cluster %s", clusterName(runID))
+	cfg.logf("deleting test cluster %s", ClusterName(runID))
 	if err := destroy(ctx, cfg, runID); err != nil {
 		return err
 	}
@@ -174,7 +177,7 @@ func Cleanup(ctx context.Context, cfg Config, runID string) error {
 func destroy(ctx context.Context, cfg Config, runID string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deleteTimeout)
 	defer cancel()
-	cluster := clusterName(runID)
+	cluster := ClusterName(runID)
 	for range deleteAttempts {
 		_, err := run(ctx, cfg.KindPath, "delete", "cluster", "--name", cluster, "--kubeconfig", cfg.kubeconfig(runID))
 		if err != nil {
