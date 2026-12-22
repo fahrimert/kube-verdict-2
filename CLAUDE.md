@@ -4,7 +4,7 @@ KubeVerdict, Kubernetes manifestlerindeki güvenlik sorunları için önerilen y
 
 Misyon: Güvenlik düzeltmesinin yalnızca statik olarak doğru olmasına değil, test edilen koşullarda uygulamayı bozmamasına dair kanıt üretmek. Uzun vadede mevcut tarayıcılara bağlanmak, AI ile aday yamayı revize etmek, dayanıklılık ve kaynak maliyeti değişimini ölçmek, insan onayına bağlı GitOps PR'ı hazırlamak.
 
-Durum: Henüz uygulama kodu, deney veya gerçek benchmark sonucu yok. Yol haritası ve kararların kaynağı PLANS.md dosyasıdır. Tasarım önerilerini tamamlanmış özellikler gibi anlatma.
+Durum: Güncel ilerleme, yol haritası ve kararların kaynağı PLANS.md dosyasıdır. Tasarım önerilerini tamamlanmış özellikler gibi anlatma.
 Benimle nasıl çalışmalısın?
 - Proje sahibi Mert, DevOps/Kubernetes tecrübesine sahip. Amacı Go yazmayı öğrenmek değil; projenin yapılması, neyin nasıl çalıştığını anlamak ve başkasına anlatabilmek. Türkçe ve anlaşılır iletişim kur. Go dersi verme, Kubernetes temellerini gereksiz tekrar etme.
 - Her adımdan sonra ne yapıldığını, neden yapıldığını ve nasıl görülebileceğini sade biçimde anlat; sonra birlikte test edip incele. Adım sonu raporunun sırası: tamamlanan adım ve commit linki, ne geliştirildi (akış varsa küçük şema), gerçek test sonuçları tablosu, öne çıkan sonuç ve anlamı, incelenecek dosyalar, kendin dene komutları, ilerleme listesi, henüz yapılmayanlar.
