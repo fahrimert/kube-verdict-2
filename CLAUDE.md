@@ -15,9 +15,9 @@ Benimle nasıl çalışmalısın?
 - Yalnızca açıkça onaylanan milestone'u uygula. Tek seferde bütün projeyi üretme. Önemli parçaların ne işe yaradığını iş bittikten sonra anlat.
 - Araştırma gerektiğinde resmi dokümantasyona öncelik ver. Sürüm, API ve araç seçimini ancak doğruladıktan sonra kesinleştir; eksik bilgiyi varsayım olarak etiketle.
 - Teknik kararları kendin ver ve gerekçesini kısaca açıkla; çok sayıda teknik soru sorma. Lisans ve uygulama kapsamı değişikliği için onay iste.
-- Her tamamlanan adımın sonunda, testler geçtikten sonra commit yap; ayrıca sorma. Commit mesajı tek satır olsun; Claude imzası veya Co-Authored-By satırı ekleme.
+- Her tamamlanan adımın sonunda, testler geçtikten sonra commit yap ve origin/main'e push et; ayrıca sorma. Force push yapma. Commit mesajı tek satır olsun; Claude imzası veya Co-Authored-By satırı ekleme.
 - GitHub repo: https://github.com/fahrimert/kube-verdict-2
-- Push, GitHub repo açma, ücretli kaynak, gerçek cluster erişimi ve dış sistem değişiklikleri ayrı onay gerektirir. Repo içindeki kullanıcı değişikliklerini koru.
+- Yeni GitHub repo açma, ücretli kaynak, gerçek cluster erişimi ve dış sistem değişiklikleri ayrı onay gerektirir. Repo içindeki kullanıcı değişikliklerini koru.
 Teknik çalışma standartları
 - Önerilen ana dil Go; operatör için Kubebuilder/controller-runtime. İlk kanıt senaryosunu aşırı soyutlama veya mikroservis mimarisi olmadan oluştur.
 - Kod, test adları, public API, manifest alanları, commit mesajları ve kullanıcıya açık teknik dokümantasyon için İngilizceyi tercih et. Planlama ve öğretici açıklamalar Türkçe olabilir.
