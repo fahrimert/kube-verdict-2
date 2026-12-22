@@ -1,7 +1,7 @@
 KubeVerdict — Proje planı
 Repo: kube-verdict-2
 Çalışma adı: KubeVerdict (Kanıtlı Yama, önceki çalışma adı PatchProof)
-Durum: 22 Aralık 2026 — M0, M1 adım 1 ve adım 2 tamamlandı. Karar kuralları hazır ve unit testli; gerçek bir cluster'a henüz bağlanmadılar.
+Durum: 22 Aralık 2026 — M0 ve M1 adım 1-3 tamamlandı. Demo, karar kuralları ve test cluster'ı yönetimi hazır; bunları birleştiren deney akışı henüz yok.
 Çalışma biçimi: Bir milestone planla → Mert onaylasın → uygula ve test et → sonuçları yaz → dur.
 Don't trust the patch. Trust the evidence.
 
@@ -116,15 +116,16 @@ Tarih	Durum	Karar / kanıt
 2026-12-22	M1 adım 1	Demo servisi, image, baseline ve iki patch hazır; unit testler geçti. Geçici Kind cluster'ında birer kez elle denendi: baseline hazır ve smoke başarılı; A çıkış kodu 1 ile kapandı (read-only file system); B hazır ve smoke başarılı. Bunlar elle gözlemdir, KubeVerdict verdict'i değildir.
 2026-12-22	Çalışma biçimi	Teknik kararları Claude verir ve sonra anlatır; test ve inceleme birlikte yapılır. Tüm adlar kube-verdict-2 ile başlar.
 2026-12-22	M1 adım 2	Patch uygulama, izinli alan kontrolü, güvenlik kontrolü ve verdict kuralları yazıldı; unit test, race ve lint temiz, cluster kullanılmadı. Ek kararlar: emptyDir üst sınırı 64Mi; bellek tabanlı emptyDir yasak; tanınmayan veya harfi yanlış alanlar reddedilir; 128, 137 ve 143 çıkış kodları uygulamanın suçu sayılmaz ve INCONCLUSIVE verir.
-Bir sonraki iş: M1 adım 3 (test cluster'ının yaşam döngüsü, sahiplik ve temizlik). Her adım tek satırlık bir commit ile kapanır.
+2026-12-22	M1 adım 3	Test cluster'ını açma, kimliğini doğrulama, image yükleme ve silme yazıldı; kube-verdict-2 cleanup komutu eklendi. Sahiplik kaydı cluster'dan önce yazılır, kaydı olmayan cluster silinmez. Gerçek Kind testleri geçti: normal kullanım, iptal ve SIGKILL; iki kesinti testi ayrıca beşer kez tekrarlandı, container veya volume kalmadı. Testler kullanıcının kubeconfig'inin ve cluster listesinin değişmediğini de denetliyor.
+Bir sonraki iş: M1 adım 4 (deney akışı, smoke testi ve kanıt raporu). Her adım tek satırlık bir commit ile kapanır.
 
 7. Ortam bulguları (2026-12-22, salt okunur)
-- Ubuntu 24.04, 16 çekirdek, 30 GB RAM (22 GB kullanılabilir), 24 GB boş disk (%88 dolu). Tek node'lu Kind için yeterli; disk izlenmeli.
+- Ubuntu 24.04, 16 çekirdek, 30 GB RAM (22 GB kullanılabilir), 24 GB boş disk (%88 dolu). Docker verisi ayrı bir bölümde (/mnt/data, 14 GB boş). Tek node'lu Kind için yeterli; iki disk de izlenmeli.
 - Docker 29.2.1 (containerd image store), Go 1.22.2 (GOTOOLCHAIN=auto), Kind 0.20.0, kubectl 1.35.12, Helm, Git, gh ve make kurulu. Kubebuilder ve golangci-lint kurulu değil; Kubebuilder M2'ye kadar gerekmiyor.
 - Aktif kubectl context'i bir staging cluster'ı gösteriyor ve Kind varsayılan olarak ~/.kube/config dosyasını değiştiriyor. Runner bu dosyayı kullanmamalı.
 - Makinede bu projeye ait olmayan, durmuş bir Kind cluster'ı ve çalışan başka container'lar var; bunlara dokunulmaz.
 
-8. M1 uygulama planı (adım 1 ve 2 tamamlandı)
+8. M1 uygulama planı (adım 1-3 tamamlandı)
 Mimari: kube-verdict-2 run ve kube-verdict-2 cleanup --run-id komutları olan yerel bir Go CLI. Kind ve Docker'ı alt süreç olarak yalnızca CLI çağırır. Doğrulama çekirdeği bir rest.Config alır; M2'de controller aynı çekirdeği Docker yetkisi olmadan kullanır.
 
 Dosya ağacı:
@@ -164,7 +165,7 @@ Güvenlik sınırları:
 Adımlar:
 - [x] 1. Demo uygulaması, image ve image yükleme denemesi (en riskli nokta önce).
 - [x] 2. Saf mantık: patch, allowlist, güvenlik kontrolü, verdict; tablo tabanlı testler.
-- [ ] 3. Sandbox yaşam döngüsü, sahiplik ve temizlik.
+- [x] 3. Sandbox yaşam döngüsü, sahiplik ve temizlik.
 - [ ] 4. Deney akışı, smoke testi ve kanıt raporu.
 - [ ] 5. E2E testleri ve kullanım dokümanı.
 
@@ -174,10 +175,11 @@ Kabul ölçütleri (bölüm 4'teki M1 çıkış kriterine ek):
 - [ ] Var olmayan image'lı baseline INCONCLUSIVE verir.
 - [ ] Egress engeli Pod'dan Pod'a pozitif ve negatif kontrolle gösterilir.
 - [ ] ~/.kube/config özeti ve mevcut Kind cluster listesi çalıştırma öncesi ve sonrası aynı.
-- [ ] Yarıda kesilen çalıştırmadan sonra yalnızca o çalıştırmanın kaynakları temizlenir.
+- [x] Yarıda kesilen çalıştırmadan sonra yalnızca o çalıştırmanın kaynakları temizlenir.
 - [ ] Bağımsız testler paralel çalışır; Kind e2e testleri aynı anda en fazla iki cluster kullanır.
 
 Riskler ve varsayımlar:
 - Image yükleme: Docker'ın containerd image store'u ile kind load docker-image sorunlu (kind issue #3795). Tek platformlu docker save + kind load image-archive 2026-12-22'de bu makinede denendi ve çalıştı.
 - NetworkPolicy'nin uygulandığı varsayılmaz, e2e'de ölçülür.
-- Varsayım: boş disk 5 GB altındaysa ön kontrol durur; timeout cluster için 3 dakika, koşul başına 90 saniye. Ölçümle ayarlanır.
+- Kind, cluster silinse de paylaşılan "kind" Docker ağını bırakır. Sahipliği bize özel olmadığı için silinmez.
+- Varsayım: Docker'ın kullandığı diskte 5 GB'tan az yer varsa ön kontrol durur; timeout cluster için 3 dakika, koşul başına 90 saniye. Ölçümle ayarlanır.

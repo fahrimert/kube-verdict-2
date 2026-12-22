@@ -4,7 +4,7 @@ LINT_SHA256  := 9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
 LINT_NAME    := golangci-lint-$(LINT_VERSION)-linux-amd64
 DEMO_IMAGE   := kube-verdict-2/demo:dev
 
-.PHONY: tools check lint demo-image demo-up demo-baseline demo-a demo-b demo-down
+.PHONY: tools build check lint e2e demo-image demo-up demo-baseline demo-a demo-b demo-down
 
 tools: ## Install pinned tools into ./bin
 	GOBIN="$(CURDIR)/bin" go install sigs.k8s.io/kind@$(KIND_VERSION)
@@ -13,13 +13,19 @@ tools: ## Install pinned tools into ./bin
 	tar -xzf bin/lint.tar.gz -C bin --strip-components=1 $(LINT_NAME)/golangci-lint
 	rm bin/lint.tar.gz
 
+build: ## Build the CLI
+	go build -trimpath -o bin/kube-verdict-2 ./cmd/kube-verdict-2
+
 check: ## Formatting, vet and unit tests
-	@test -z "$$(gofmt -l cmd internal demo 2>/dev/null)" || { gofmt -l cmd internal demo 2>/dev/null; exit 1; }
-	go vet ./...
+	@test -z "$$(gofmt -l cmd internal demo test)" || { gofmt -l cmd internal demo test; exit 1; }
+	go vet -tags e2e ./...
 	go test -race ./...
 
 lint: ## Static analysis
-	bin/golangci-lint run ./...
+	bin/golangci-lint run --build-tags e2e ./...
+
+e2e: demo-image ## Test against real Kind clusters, at most two at a time
+	go test -tags e2e -count=1 -parallel 2 -timeout 8m -v ./test/e2e
 
 demo-image: ## Build the demo image
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags=-s -o bin/demo-image/demo ./demo/app
