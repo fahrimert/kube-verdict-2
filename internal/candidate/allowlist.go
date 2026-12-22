@@ -1,0 +1,103 @@
+package candidate
+
+import (
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
+	"k8s.io/apimachinery/pkg/api/resource"
+)
+
+// tmpPath is the only path a patch may make writable.
+const tmpPath = "/tmp"
+
+// maxTmpSize caps the writable volume a patch may add.
+var maxTmpSize = resource.MustParse("64Mi")
+
+// withoutAllowedChanges returns a copy of patched with every allowed change
+// undone. Whatever still differs from the baseline is not allowed, so a field
+// this code does not know about is denied by default.
+//
+// Allowed changes:
+//   - turning readOnlyRootFilesystem on for an existing container
+//   - mounting a new, size-limited, disk-backed emptyDir at /tmp
+func withoutAllowedChanges(baseline, patched *appsv1.Deployment) *appsv1.Deployment {
+	rest := patched.DeepCopy()
+	basePod, restPod := &baseline.Spec.Template.Spec, &rest.Spec.Template.Spec
+
+	existing := map[string]bool{}
+	for _, volume := range basePod.Volumes {
+		existing[volume.Name] = true
+	}
+	eligible := map[string]bool{}
+	for _, volume := range restPod.Volumes {
+		if !existing[volume.Name] && isSmallEmptyDir(volume) {
+			eligible[volume.Name] = true
+		}
+	}
+
+	mounted := map[string]bool{}
+	undoContainerChanges(basePod.Containers, restPod.Containers, eligible, mounted)
+	undoContainerChanges(basePod.InitContainers, restPod.InitContainers, eligible, mounted)
+
+	var volumes []corev1.Volume
+	for _, volume := range restPod.Volumes {
+		if !mounted[volume.Name] {
+			volumes = append(volumes, volume)
+		}
+	}
+	restPod.Volumes = volumes
+	return rest
+}
+
+func undoContainerChanges(base, rest []corev1.Container, eligible, mounted map[string]bool) {
+	baseByName := map[string]corev1.Container{}
+	for _, container := range base {
+		baseByName[container.Name] = container
+	}
+	for i := range rest {
+		container := &rest[i]
+		original, ok := baseByName[container.Name]
+		if !ok {
+			continue
+		}
+		undoReadOnlyRoot(original.SecurityContext, container)
+
+		var mounts []corev1.VolumeMount
+		for _, mount := range container.VolumeMounts {
+			plain := corev1.VolumeMount{Name: mount.Name, MountPath: tmpPath}
+			if eligible[mount.Name] && equality.Semantic.DeepEqual(mount, plain) {
+				mounted[mount.Name] = true
+				continue
+			}
+			mounts = append(mounts, mount)
+		}
+		container.VolumeMounts = mounts
+	}
+}
+
+func undoReadOnlyRoot(original *corev1.SecurityContext, container *corev1.Container) {
+	current := container.SecurityContext
+	if current == nil || current.ReadOnlyRootFilesystem == nil || !*current.ReadOnlyRootFilesystem {
+		return
+	}
+	if original != nil {
+		current.ReadOnlyRootFilesystem = original.ReadOnlyRootFilesystem
+		return
+	}
+	current.ReadOnlyRootFilesystem = nil
+	if equality.Semantic.DeepEqual(*current, corev1.SecurityContext{}) {
+		container.SecurityContext = nil
+	}
+}
+
+func isSmallEmptyDir(volume corev1.Volume) bool {
+	if volume.EmptyDir == nil || volume.EmptyDir.SizeLimit == nil {
+		return false
+	}
+	limit := volume.EmptyDir.SizeLimit
+	want := corev1.Volume{
+		Name:         volume.Name,
+		VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: limit}},
+	}
+	return equality.Semantic.DeepEqual(volume, want) && limit.Sign() > 0 && limit.Cmp(maxTmpSize) <= 0
+}

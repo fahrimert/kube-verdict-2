@@ -1,0 +1,107 @@
+// Package verify decides what an experiment's observations prove.
+package verify
+
+import "fmt"
+
+// Verdict is the outcome for one candidate. It only covers the checks that ran
+// under the recorded test conditions.
+type Verdict string
+
+const (
+	Pass         Verdict = "PASS"
+	Fail         Verdict = "FAIL"
+	Inconclusive Verdict = "INCONCLUSIVE"
+)
+
+// Result is the outcome of one check. The zero value is Unknown, so a check
+// that never ran cannot count as passed.
+type Result string
+
+const (
+	Unknown Result = ""
+	Passed  Result = "passed"
+	Failed  Result = "failed"
+)
+
+// Observation is what was measured for one case, baseline or candidate.
+type Observation struct {
+	// InfraError describes a problem outside the application, such as an image,
+	// scheduling or API error. Empty means none was seen.
+	InfraError string
+	// Applied tells whether the live Pod carries the intended configuration.
+	Applied Result
+	// Security tells whether the live Pod passes the target security check.
+	Security Result
+	// Ready tells whether the Pod became ready in time.
+	Ready Result
+	// ExitCode is the last non-zero container exit code, or 0 if none was seen.
+	ExitCode int32
+	// Smoke tells whether the application answered the smoke test correctly.
+	// Failed means it answered wrongly; no answer at all is Unknown.
+	Smoke Result
+}
+
+// Decision is a verdict with the reason for it.
+type Decision struct {
+	Verdict Verdict
+	Reason  string
+}
+
+// BaselineProblem explains why a baseline cannot be used for a comparison. It
+// returns "" for a usable one: healthy, and showing the finding to fix.
+func BaselineProblem(o Observation) string {
+	switch {
+	case o.InfraError != "":
+		return "infrastructure error: " + o.InfraError
+	case o.Applied != Passed:
+		return "the live configuration was not confirmed"
+	case o.ExitCode != 0:
+		return fmt.Sprintf("a container exited with code %d", o.ExitCode)
+	case o.Ready != Passed:
+		return "the application did not become ready"
+	case o.Smoke != Passed:
+		return "the smoke test did not pass"
+	case o.Security == Passed:
+		return "the security finding is not present, so there is nothing to fix"
+	case o.Security != Failed:
+		return "the security check has no result"
+	}
+	return ""
+}
+
+// Decide compares a candidate with its baseline. FAIL needs evidence against
+// the candidate and PASS needs every check to pass. Everything else, such as a
+// timeout without a known cause, is INCONCLUSIVE.
+func Decide(baseline, candidate Observation) Decision {
+	if problem := BaselineProblem(baseline); problem != "" {
+		return Decision{Inconclusive, "baseline is not usable: " + problem}
+	}
+	switch {
+	case candidate.InfraError != "":
+		return Decision{Inconclusive, "infrastructure error: " + candidate.InfraError}
+	case candidate.Applied != Passed:
+		return Decision{Inconclusive, "the patch was not confirmed on the live Pod"}
+	case candidate.Security == Failed:
+		return Decision{Fail, "the security finding is still present"}
+	case candidate.Security != Passed:
+		return Decision{Inconclusive, "the security check has no result"}
+	case stoppedFromOutside(candidate.ExitCode):
+		return Decision{Inconclusive, fmt.Sprintf("a container ended with code %d, which does not show who caused it", candidate.ExitCode)}
+	case candidate.ExitCode != 0:
+		return Decision{Fail, fmt.Sprintf("the application exited with code %d; the baseline did not", candidate.ExitCode)}
+	case candidate.Smoke == Failed:
+		return Decision{Fail, "the application gave a wrong answer to the smoke test; the baseline did not"}
+	case candidate.Ready != Passed:
+		return Decision{Inconclusive, "the application did not become ready and the cause is unknown"}
+	case candidate.Smoke != Passed:
+		return Decision{Inconclusive, "the smoke test has no result"}
+	}
+	return Decision{Pass, "the finding is fixed and the application passed every check that ran"}
+}
+
+// stoppedFromOutside reports exit codes that do not point at the application:
+// 128 is a container the runtime could not start, 137 is SIGKILL (for example
+// out of memory or eviction) and 143 is SIGTERM.
+func stoppedFromOutside(code int32) bool {
+	return code == 128 || code == 137 || code == 143
+}

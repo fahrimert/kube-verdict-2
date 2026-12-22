@@ -1,7 +1,7 @@
 KubeVerdict — Proje planı
 Repo: kube-verdict-2
 Çalışma adı: KubeVerdict (Kanıtlı Yama, önceki çalışma adı PatchProof)
-Durum: 22 Aralık 2026 — M0 ve M1 adım 1 tamamlandı. Demo elle denendi; otomatik doğrulama ve verdict üreten kod henüz yok.
+Durum: 22 Aralık 2026 — M0, M1 adım 1 ve adım 2 tamamlandı. Karar kuralları hazır ve unit testli; gerçek bir cluster'a henüz bağlanmadılar.
 Çalışma biçimi: Bir milestone planla → Mert onaylasın → uygula ve test et → sonuçları yaz → dur.
 Don't trust the patch. Trust the evidence.
 
@@ -115,7 +115,8 @@ Tarih	Durum	Karar / kanıt
 2026-12-22	M0 tamamlandı	Salt okunur ortam incelemesi yapıldı, bölüm 5'teki kararlar verildi, M1 planı (bölüm 8) onaylandı. Repo adı kube-verdict-2 oldu. Kod, git deposu, cluster veya benchmark yok.
 2026-12-22	M1 adım 1	Demo servisi, image, baseline ve iki patch hazır; unit testler geçti. Geçici Kind cluster'ında birer kez elle denendi: baseline hazır ve smoke başarılı; A çıkış kodu 1 ile kapandı (read-only file system); B hazır ve smoke başarılı. Bunlar elle gözlemdir, KubeVerdict verdict'i değildir.
 2026-12-22	Çalışma biçimi	Teknik kararları Claude verir ve sonra anlatır; test ve inceleme birlikte yapılır. Tüm adlar kube-verdict-2 ile başlar.
-Bir sonraki iş: M1 adım 2 (patch, izinli alan kontrolü, güvenlik kontrolü, verdict kuralları). Her adım tek satırlık bir commit ile kapanır.
+2026-12-22	M1 adım 2	Patch uygulama, izinli alan kontrolü, güvenlik kontrolü ve verdict kuralları yazıldı; unit test, race ve lint temiz, cluster kullanılmadı. Ek kararlar: emptyDir üst sınırı 64Mi; bellek tabanlı emptyDir yasak; tanınmayan veya harfi yanlış alanlar reddedilir; 128, 137 ve 143 çıkış kodları uygulamanın suçu sayılmaz ve INCONCLUSIVE verir.
+Bir sonraki iş: M1 adım 3 (test cluster'ının yaşam döngüsü, sahiplik ve temizlik). Her adım tek satırlık bir commit ile kapanır.
 
 7. Ortam bulguları (2026-12-22, salt okunur)
 - Ubuntu 24.04, 16 çekirdek, 30 GB RAM (22 GB kullanılabilir), 24 GB boş disk (%88 dolu). Tek node'lu Kind için yeterli; disk izlenmeli.
@@ -123,7 +124,7 @@ Bir sonraki iş: M1 adım 2 (patch, izinli alan kontrolü, güvenlik kontrolü, 
 - Aktif kubectl context'i bir staging cluster'ı gösteriyor ve Kind varsayılan olarak ~/.kube/config dosyasını değiştiriyor. Runner bu dosyayı kullanmamalı.
 - Makinede bu projeye ait olmayan, durmuş bir Kind cluster'ı ve çalışan başka container'lar var; bunlara dokunulmaz.
 
-8. M1 uygulama planı (adım 1 tamamlandı)
+8. M1 uygulama planı (adım 1 ve 2 tamamlandı)
 Mimari: kube-verdict-2 run ve kube-verdict-2 cleanup --run-id komutları olan yerel bir Go CLI. Kind ve Docker'ı alt süreç olarak yalnızca CLI çağırır. Doğrulama çekirdeği bir rest.Config alır; M2'de controller aynı çekirdeği Docker yetkisi olmadan kullanır.
 
 Dosya ağacı:
@@ -162,7 +163,7 @@ Güvenlik sınırları:
 
 Adımlar:
 - [x] 1. Demo uygulaması, image ve image yükleme denemesi (en riskli nokta önce).
-- [ ] 2. Saf mantık: patch, allowlist, güvenlik kontrolü, verdict; tablo tabanlı testler.
+- [x] 2. Saf mantık: patch, allowlist, güvenlik kontrolü, verdict; tablo tabanlı testler.
 - [ ] 3. Sandbox yaşam döngüsü, sahiplik ve temizlik.
 - [ ] 4. Deney akışı, smoke testi ve kanıt raporu.
 - [ ] 5. E2E testleri ve kullanım dokümanı.
