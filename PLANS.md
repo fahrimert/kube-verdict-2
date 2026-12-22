@@ -1,7 +1,7 @@
 KubeVerdict — Proje planı
 Repo: kube-verdict-2
 Çalışma adı: KubeVerdict (Kanıtlı Yama, önceki çalışma adı PatchProof)
-Durum: 22 Aralık 2026 — M0 ve M1 adım 1-4 tamamlandı. kube-verdict-2 run komutu demoyu uçtan uca deneyip rapor yazıyor; kalan e2e testleri ve kullanım dokümanı adım 5'te.
+Durum: 22 Aralık 2026 — M0 ve M1 tamamlandı. kube-verdict-2 run komutu readOnlyRootFilesystem yamalarını yerel Kind cluster'ında deneyip karar ve rapor üretiyor. M2 (operatör) henüz planlanmadı ve onay bekliyor.
 Çalışma biçimi: Bir milestone planla → Mert onaylasın → uygula ve test et → sonuçları yaz → dur.
 Don't trust the patch. Trust the evidence.
 
@@ -59,12 +59,12 @@ M0 — Plan ve ortam incelemesi (tamamlandı, 2026-12-22)
 - [x] Go module yolu, desteklenen sürümler ve sandbox yaklaşımı Mert ile kararlaştırıldı; lisans kararı yayına kadar ertelendi. Kararlar: bölüm 5.
 - [x] M1 için dosya ağacı, test planı, güvenlik sınırları ve kabul ölçütleri oluşturuldu: bölüm 8.
 Çıkış kriteri: Mert, ilk uygulama planını onayladı (2026-12-22). Kod yazılmadı. M1 uygulaması ayrı onay gerektirir.
-M1 — Yerel doğrulama çekirdeği: manuel ve otomasyona uygun demo (ayrıntılı plan: bölüm 8)
+M1 — Yerel doğrulama çekirdeği: manuel ve otomasyona uygun demo (tamamlandı, 2026-12-22; ayrıntılı plan: bölüm 8)
 - [x] Küçük Go demo servisi, container image'ı, bir baseline manifesti ve iki aday patch (A, B).
-- [ ] Yerel ve ayrı Kind test ortamı; yalnız sentetik veri ve test kaynakları, explicit kubeconfig/context, dış erişim sınırları.
-- [ ] Baseline önce sağlıklı olmalı; iki aday aynı test prosedüründe değerlendirilir.
-- [ ] Hedef güvenlik ayarının kontrolü, readiness + anlamlı HTTP smoke testi, hata kayıtları, bounded timeout ve temizleme.
-- [ ] Gözlenen sonuçları ve nedenlerini JSON/Markdown biçiminde raporla; başarısız altyapı/eksik veri PASS olmasın.
+- [x] Yerel ve ayrı Kind test ortamı; yalnız sentetik veri ve test kaynakları, explicit kubeconfig/context, dış erişim sınırları.
+- [x] Baseline önce sağlıklı olmalı; iki aday aynı test prosedüründe değerlendirilir.
+- [x] Hedef güvenlik ayarının kontrolü, readiness + anlamlı HTTP smoke testi, hata kayıtları, bounded timeout ve temizleme.
+- [x] Gözlenen sonuçları ve nedenlerini JSON/Markdown biçiminde raporla; başarısız altyapı/eksik veri PASS olmasın.
 Çıkış kriteri: Komutlar dokümante, deney tekrar edilebilir, gözlenen A=FAIL ve B=PASS (MVP kapsamı), sağlıksız baseline=INCONCLUSIVE; yalnız sahip olunan test kaynakları temizleniyor. Beklenen sonuç farklıysa gerekçesi incelenir ve raporlanır.
 M2 — Kubernetes operatörü
 - [ ] Kubebuilder ile onaylı module/API group ve bir CRD (ör. ValidationRun) oluştur; henüz API adı kesin değil.
@@ -118,7 +118,8 @@ Tarih	Durum	Karar / kanıt
 2026-12-22	M1 adım 2	Patch uygulama, izinli alan kontrolü, güvenlik kontrolü ve verdict kuralları yazıldı; unit test, race ve lint temiz, cluster kullanılmadı. Ek kararlar: emptyDir üst sınırı 64Mi; bellek tabanlı emptyDir yasak; tanınmayan veya harfi yanlış alanlar reddedilir; 128, 137 ve 143 çıkış kodları uygulamanın suçu sayılmaz ve INCONCLUSIVE verir.
 2026-12-22	M1 adım 3	Test cluster'ını açma, kimliğini doğrulama, image yükleme ve silme yazıldı; kube-verdict-2 cleanup komutu eklendi. Sahiplik kaydı cluster'dan önce yazılır, kaydı olmayan cluster silinmez. Gerçek Kind testleri geçti: normal kullanım, iptal ve SIGKILL; iki kesinti testi ayrıca beşer kez tekrarlandı, container veya volume kalmadı. Testler kullanıcının kubeconfig'inin ve cluster listesinin değişmediğini de denetliyor.
 2026-12-22	M1 adım 4	kube-verdict-2 run komutu: cluster açar, baseline ve adayları sırayla dener, karar verir, evidence.json ve report.md yazar, cluster'ı siler. Gerçek Kind'da gözlenen: A=FAIL (çıkış kodu 1, read-only file system), B=PASS; var olmayan image'da INCONCLUSIVE. Loglarda parola benzeri değerler basit bir desenle gizlenir, bu gerçek sistem logları için yeterli sayılmaz. MVP sınırı: baseline tek replica olmalı. hack/manual-demo.sh kaldırıldı; inceleme için --keep var.
-Bir sonraki iş: M1 adım 5 (egress engeli ve çalıştırma sırasında kesinti e2e testleri, README). Her adım tek satırlık bir commit ile kapanır.
+2026-12-22	M1 adım 5	Egress engeli ve deney sırasında kesinti gerçek Kind'da test edildi; README ve docs/example-report.md eklendi, README komutları temiz bir kopyada doğrulandı. Cluster açıp silme testi, aynı yolu kapsayan run testleriyle birleştirildi. M1 kabul ölçütleri karşılandı.
+Bir sonraki iş: M2 planı (operatör, CRD sözleşmesi, kontrol ve deney cluster'larının ayrılması). M2 uygulaması Mert'in onayını gerektirir. Her adım tek satırlık bir commit ile kapanır.
 
 7. Ortam bulguları (2026-12-22, salt okunur)
 - Ubuntu 24.04, 16 çekirdek, 30 GB RAM (22 GB kullanılabilir), 24 GB boş disk (%88 dolu). Docker verisi ayrı bir bölümde (/mnt/data, 14 GB boş). Tek node'lu Kind için yeterli; iki disk de izlenmeli.
@@ -126,7 +127,7 @@ Bir sonraki iş: M1 adım 5 (egress engeli ve çalıştırma sırasında kesinti
 - Aktif kubectl context'i bir staging cluster'ı gösteriyor ve Kind varsayılan olarak ~/.kube/config dosyasını değiştiriyor. Runner bu dosyayı kullanmamalı.
 - Makinede bu projeye ait olmayan, durmuş bir Kind cluster'ı ve çalışan başka container'lar var; bunlara dokunulmaz.
 
-8. M1 uygulama planı (adım 1-4 tamamlandı)
+8. M1 uygulama planı (tamamlandı)
 Mimari: kube-verdict-2 run ve kube-verdict-2 cleanup --run-id komutları olan yerel bir Go CLI. Kind ve Docker'ı alt süreç olarak yalnızca CLI çağırır. Doğrulama çekirdeği bir rest.Config alır; M2'de controller aynı çekirdeği Docker yetkisi olmadan kullanır.
 
 Dosya ağacı:
@@ -167,19 +168,19 @@ Adımlar:
 - [x] 2. Saf mantık: patch, allowlist, güvenlik kontrolü, verdict; tablo tabanlı testler.
 - [x] 3. Sandbox yaşam döngüsü, sahiplik ve temizlik.
 - [x] 4. Deney akışı, smoke testi ve kanıt raporu.
-- [ ] 5. E2E testleri ve kullanım dokümanı.
+- [x] 5. E2E testleri ve kullanım dokümanı.
 
 Kabul ölçütleri (bölüm 4'teki M1 çıkış kriterine ek):
-- [ ] gofmt, go vet, lint, go test -race ./... ve build temiz.
+- [x] gofmt, go vet, lint, go test -race ./... ve build temiz.
 - [x] Gerçek çalıştırmada A=FAIL (salt okunur dosya sistemi kanıtıyla) ve B=PASS. Farklıysa sonuç olduğu gibi raporlanır.
 - [x] Var olmayan image'lı baseline INCONCLUSIVE verir.
-- [ ] Egress engeli Pod'dan Pod'a pozitif ve negatif kontrolle gösterilir.
-- [ ] ~/.kube/config özeti ve mevcut Kind cluster listesi çalıştırma öncesi ve sonrası aynı.
+- [x] Egress engeli Pod'dan Pod'a pozitif ve negatif kontrolle gösterilir.
+- [x] ~/.kube/config özeti ve mevcut Kind cluster listesi çalıştırma öncesi ve sonrası aynı.
 - [x] Yarıda kesilen çalıştırmadan sonra yalnızca o çalıştırmanın kaynakları temizlenir.
-- [ ] Bağımsız testler paralel çalışır; Kind e2e testleri aynı anda en fazla iki cluster kullanır.
+- [x] Bağımsız testler paralel çalışır; Kind e2e testleri aynı anda en fazla iki cluster kullanır.
 
 Riskler ve varsayımlar:
 - Image yükleme: Docker'ın containerd image store'u ile kind load docker-image sorunlu (kind issue #3795). Tek platformlu docker save + kind load image-archive 2026-12-22'de bu makinede denendi ve çalıştı.
-- NetworkPolicy'nin uygulandığı varsayılmaz, e2e'de ölçülür.
+- NetworkPolicy 2026-12-22'de e2e'de ölçüldü: Pod'dan Pod'a bağlantı kural varken kesiliyor, kural silinince açılıyor. Pod'un ilk saniyeleri ve cluster dışına erişim ayrıca ölçülmedi.
 - Kind, cluster silinse de paylaşılan "kind" Docker ağını bırakır. Sahipliği bize özel olmadığı için silinmez.
 - Varsayım: Docker'ın kullandığı diskte 5 GB'tan az yer varsa ön kontrol durur; timeout cluster için 3 dakika, koşul başına 90 saniye. Ölçümle ayarlanır.
