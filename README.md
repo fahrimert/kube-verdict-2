@@ -34,7 +34,7 @@ make tools   # installs pinned versions of Kind and golangci-lint into ./bin
 make demo    # creates a cluster, tries both patches, deletes the cluster
 ```
 
-The first run downloads the Kind node image, which takes about 1.4 GB of disk space. Later runs take less than a minute.
+The first run downloads the Kind node image, which takes about 1.3 GB of disk space. Later runs take less than a minute.
 
 ## How it works
 
