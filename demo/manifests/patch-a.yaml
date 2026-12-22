@@ -1,0 +1,8 @@
+# Candidate A: only turns the security setting on.
+spec:
+  template:
+    spec:
+      containers:
+        - name: demo
+          securityContext:
+            readOnlyRootFilesystem: true

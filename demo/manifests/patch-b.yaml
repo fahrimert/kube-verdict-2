@@ -1,0 +1,15 @@
+# Candidate B: same setting, plus a small writable volume at /tmp.
+spec:
+  template:
+    spec:
+      containers:
+        - name: demo
+          securityContext:
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
