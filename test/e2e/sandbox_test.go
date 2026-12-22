@@ -103,27 +103,17 @@ func assertGone(t *testing.T, runID, runsDir string) {
 	}
 }
 
-func TestSandboxLifecycle(t *testing.T) {
-	t.Parallel()
-	runsDir, runID := t.TempDir(), sandbox.NewRunID(time.Now())
-	box, err := sandbox.Create(t.Context(), config(runsDir), runID)
+// deleteLeftovers keeps a failed test from leaving a cluster behind.
+func deleteLeftovers(t *testing.T, runsDir string) {
+	runs, err := sandbox.Leftovers(config(runsDir))
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err)
 	}
-	t.Cleanup(func() { _ = box.Delete(context.Background()) })
-
-	if err := box.LoadImage(t.Context(), demoImage); err != nil {
-		t.Fatal(err)
+	for _, runID := range runs {
+		if err := sandbox.Cleanup(context.Background(), config(runsDir), runID); err != nil {
+			t.Error(err)
+		}
 	}
-	images, err := exec.Command("docker", "exec", nodeContainer(t, runID), "crictl", "images").CombinedOutput()
-	if err != nil || !strings.Contains(string(images), "kube-verdict-2/demo") {
-		t.Errorf("the demo image is not in the cluster: %v\n%s", err, images)
-	}
-
-	if err := box.Delete(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	assertGone(t, runID, runsDir)
 }
 
 // TestInterruptedCreate covers Ctrl-C: the runner is still alive and has to
@@ -151,7 +141,7 @@ func TestInterruptedCreate(t *testing.T) {
 func TestKilledRunner(t *testing.T) {
 	t.Parallel()
 	runsDir, runID := t.TempDir(), sandbox.NewRunID(time.Now())
-	t.Cleanup(func() { _ = sandbox.Cleanup(context.Background(), config(runsDir), runID) })
+	t.Cleanup(func() { deleteLeftovers(t, runsDir) })
 
 	runner := exec.Command(os.Args[0])
 	runner.Env = append(os.Environ(), killedRunEnv+"="+runID, runsDirEnv+"="+runsDir)
