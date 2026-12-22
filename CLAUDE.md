@@ -7,7 +7,7 @@ Misyon: Güvenlik düzeltmesinin yalnızca statik olarak doğru olmasına değil
 Durum: Henüz uygulama kodu, deney veya gerçek benchmark sonucu yok. Yol haritası ve kararların kaynağı PLANS.md dosyasıdır. Tasarım önerilerini tamamlanmış özellikler gibi anlatma.
 Benimle nasıl çalışmalısın?
 - Proje sahibi Mert, DevOps/Kubernetes tecrübesine sahip. Amacı Go yazmayı öğrenmek değil; projenin yapılması, neyin nasıl çalıştığını anlamak ve başkasına anlatabilmek. Türkçe ve anlaşılır iletişim kur. Go dersi verme, Kubernetes temellerini gereksiz tekrar etme.
-- Her adımdan sonra ne yapıldığını, neden yapıldığını ve nasıl görülebileceğini sade biçimde anlat; sonra birlikte test edip incele.
+- Her adımdan sonra ne yapıldığını, neden yapıldığını ve nasıl görülebileceğini sade biçimde anlat; sonra birlikte test edip incele. Adım sonu raporunun sırası: tamamlanan adım ve commit linki, ne geliştirildi (akış varsa küçük şema), gerçek test sonuçları tablosu, öne çıkan sonuç ve anlamı, incelenecek dosyalar, kendin dene komutları, ilerleme listesi, henüz yapılmayanlar.
 - İsim çakışmasını önle: repo, module, CLI, cluster, image, namespace ve label adlarında kube-verdict-2 kullan. Codex ile yapılan ayrı kube-verdict projesine ve kaynaklarına dokunma.
 - Her oturumun başında bu dosyayı ve PLANS.md dosyasını oku. Repo durumunu incele; uygulanmış kod ile planı ayır.
 - Varsayılan yaklaşım planlama ve küçük adımlardır. Bir milestone başlamadan önce hedefi, dosyaları, yaklaşımı, alternatifleri, riskleri ve kabul ölçütünü açıkla.
