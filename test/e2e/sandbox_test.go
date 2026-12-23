@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,8 @@ const (
 	// killedRunEnv makes the test binary act as a runner that will be killed.
 	killedRunEnv = "KUBE_VERDICT_2_KILLED_RUN"
 	runsDirEnv   = "KUBE_VERDICT_2_RUNS_DIR"
+	// kindPathEnv hands the recording Kind wrapper to that second process.
+	kindPathEnv = "KUBE_VERDICT_2_KIND"
 )
 
 var (
@@ -40,29 +43,94 @@ func must[T any](value T, err error) T {
 	return value
 }
 
-// TestMain checks the promise that matters most: the user's own kubeconfig and
-// clusters are the same before and after all tests.
+// TestMain checks the promise that matters most: whatever the tests do, only
+// our own clusters are created or deleted, and the user's kubeconfig stays the
+// same. It looks at the Kind commands we ran, not at the list of clusters,
+// because other programs may use Kind at the same time.
 func TestMain(m *testing.M) {
 	if runID := os.Getenv(killedRunEnv); runID != "" {
+		kindPath = os.Getenv(kindPathEnv)
 		_, err := sandbox.Create(context.Background(), config(os.Getenv(runsDirEnv)), runID)
 		log.Fatalf("the runner was not killed in time: %v", err)
 	}
-	before := machineState()
+
+	dir := must(os.MkdirTemp("", "kube-verdict-2-e2e-"))
+	calls := filepath.Join(dir, "calls")
+	wrapper := fmt.Sprintf("#!/bin/sh\necho \"$*\" >> %q\nexec %q \"$@\"\n", calls, kindPath)
+	kindPath = filepath.Join(dir, "kind")
+	if err := errors.Join(os.WriteFile(kindPath, []byte(wrapper), 0o700), os.Setenv(kindPathEnv, kindPath)); err != nil {
+		log.Fatal(err)
+	}
+
+	before := userKubeconfig()
 	code := m.Run()
-	if after := machineState(); after != before {
-		log.Printf("machine state changed\nbefore: %s\nafter:  %s", before, after)
+	problems := foreignCalls(string(must(os.ReadFile(calls))))
+	if userKubeconfig() != before {
+		problems = append(problems, "the user's kubeconfig changed")
+	}
+	for _, cluster := range strings.Fields(string(must(exec.Command(kindPath, "get", "clusters").Output()))) {
+		if strings.HasPrefix(cluster, "kube-verdict-2-") {
+			problems = append(problems, "cluster left behind: "+cluster)
+		}
+	}
+	for _, problem := range problems {
+		log.Print(problem)
 		code = 1
 	}
+	_ = os.RemoveAll(dir)
 	os.Exit(code)
 }
 
-func machineState() string {
-	clusters := must(exec.Command(kindPath, "get", "clusters").Output())
-	kubeconfig, err := os.ReadFile(filepath.Join(must(os.UserHomeDir()), ".kube", "config"))
+func userKubeconfig() [sha256.Size]byte {
+	data, err := os.ReadFile(filepath.Join(must(os.UserHomeDir()), ".kube", "config"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Fatal(err)
 	}
-	return fmt.Sprintf("kubeconfig %x, clusters %q", sha256.Sum256(kubeconfig), clusters)
+	return sha256.Sum256(data)
+}
+
+var ownCall = regexp.MustCompile(`^(create|delete) cluster --name kube-verdict-2-[0-9a-f-]+ .*--kubeconfig \S+/kubeconfig\b`)
+
+// foreignCalls returns the changing Kind commands that do not name one of our
+// clusters and a run's own kubeconfig. No changing command at all is a problem
+// too, because then nothing was recorded.
+func foreignCalls(calls string) []string {
+	var foreign []string
+	changing := 0
+	for line := range strings.Lines(calls) {
+		if !strings.HasPrefix(line, "create ") && !strings.HasPrefix(line, "delete ") {
+			continue
+		}
+		changing++
+		if !ownCall.MatchString(line) {
+			foreign = append(foreign, "Kind command outside our own clusters: "+strings.TrimSpace(line))
+		}
+	}
+	if changing == 0 {
+		foreign = append(foreign, "no Kind commands were recorded")
+	}
+	log.Printf("checked %d create and delete commands", changing)
+	return foreign
+}
+
+func TestForeignCalls(t *testing.T) {
+	t.Parallel()
+	const own = "delete cluster --name kube-verdict-2-20261222-120000-abc123 --kubeconfig /tmp/runs/x/kubeconfig\n"
+	tests := []struct {
+		name, calls string
+		want        int
+	}{
+		{"own cluster", "version --quiet\nget clusters\n" + own, 0},
+		{"someone else's cluster", own + "delete cluster --name k8s-lab --kubeconfig /tmp/runs/x/kubeconfig\n", 1},
+		{"no kubeconfig given", own + "delete cluster --name kube-verdict-2-20261222-120000-abc123\n", 1},
+		{"all clusters", own + "delete clusters --all\n", 1},
+		{"nothing recorded", "get clusters\n", 1},
+	}
+	for _, tt := range tests {
+		if got := foreignCalls(tt.calls); len(got) != tt.want {
+			t.Errorf("%s: got %q, want %d problems", tt.name, got, tt.want)
+		}
+	}
 }
 
 func config(runsDir string) sandbox.Config {
