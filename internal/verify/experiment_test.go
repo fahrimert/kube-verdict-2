@@ -89,6 +89,7 @@ func newExperiment(t *testing.T, candidate kubelet) Experiment {
 	})
 	return Experiment{
 		Client:       client,
+		Owner:        "run-1",
 		Service:      demoService(),
 		Smoke:        func(context.Context, string) SmokeResult { return SmokeResult{Passed, "ok"} },
 		CaseTimeout:  200 * time.Millisecond,

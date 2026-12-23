@@ -14,8 +14,12 @@ import (
 )
 
 const (
+	// smokeTimeout limits how long a ready application may give no answer,
+	// for example because the Service does not route to its Pod yet.
 	smokeTimeout = 15 * time.Second
-	smokePath    = "smoke"
+	// smokeAttemptTimeout limits one request.
+	smokeAttemptTimeout = 5 * time.Second
+	smokePath           = "smoke"
 )
 
 // SmokeResult is the outcome of the smoke test. Detail describes the answer.

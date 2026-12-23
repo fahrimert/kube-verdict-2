@@ -164,6 +164,7 @@ func experiment(ctx context.Context, box *sandbox.Sandbox, in *inputs, report *e
 
 	baseline, candidates := verify.Experiment{
 		Client:       client,
+		Owner:        box.RunID,
 		Service:      in.service,
 		Smoke:        verify.HTTPSmoke(client, in.service),
 		CaseTimeout:  caseTimeout,

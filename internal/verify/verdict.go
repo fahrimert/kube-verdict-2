@@ -31,6 +31,20 @@ func (r Result) MarshalText() ([]byte, error) {
 	return []byte(r), nil
 }
 
+// UnmarshalText reverses MarshalText. An unexpected value is an error, so that
+// damaged state cannot turn into a verdict.
+func (r *Result) UnmarshalText(text []byte) error {
+	switch value := Result(text); value {
+	case "unknown":
+		*r = Unknown
+	case Unknown, Passed, Failed:
+		*r = value
+	default:
+		return fmt.Errorf("invalid check result %q", text)
+	}
+	return nil
+}
+
 // Observation is what was measured for one case, baseline or candidate.
 type Observation struct {
 	// InfraError describes a problem outside the application, such as an image,
