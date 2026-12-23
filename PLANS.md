@@ -1,7 +1,7 @@
 KubeVerdict — Proje planı
 Repo: kube-verdict-2
 Çalışma adı: KubeVerdict (Kanıtlı Yama, önceki çalışma adı PatchProof)
-Durum: 22 Aralık 2026 — M0 ve M1 tamamlandı. kube-verdict-2 run komutu readOnlyRootFilesystem yamalarını yerel Kind cluster'ında deneyip karar ve rapor üretiyor. M2 (operatör) henüz planlanmadı ve onay bekliyor.
+Durum: 22 Aralık 2026 — M0 ve M1 tamamlandı. kube-verdict-2 run komutu readOnlyRootFilesystem yamalarını yerel Kind cluster'ında deneyip karar ve rapor üretiyor. M2 (operatör) planı bölüm 9'da ve onay bekliyor; M2 kodu yok.
 Çalışma biçimi: Bir milestone planla → Mert onaylasın → uygula ve test et → sonuçları yaz → dur.
 Don't trust the patch. Trust the evidence.
 
@@ -66,7 +66,7 @@ M1 — Yerel doğrulama çekirdeği: manuel ve otomasyona uygun demo (tamamland�
 - [x] Hedef güvenlik ayarının kontrolü, readiness + anlamlı HTTP smoke testi, hata kayıtları, bounded timeout ve temizleme.
 - [x] Gözlenen sonuçları ve nedenlerini JSON/Markdown biçiminde raporla; başarısız altyapı/eksik veri PASS olmasın.
 Çıkış kriteri: Komutlar dokümante, deney tekrar edilebilir, gözlenen A=FAIL ve B=PASS (MVP kapsamı), sağlıksız baseline=INCONCLUSIVE; yalnız sahip olunan test kaynakları temizleniyor. Beklenen sonuç farklıysa gerekçesi incelenir ve raporlanır.
-M2 — Kubernetes operatörü
+M2 — Kubernetes operatörü (ayrıntılı plan: bölüm 9, onay bekliyor)
 - [ ] Kubebuilder ile onaylı module/API group ve bir CRD (ör. ValidationRun) oluştur; henüz API adı kesin değil.
 - [ ] Spec'te deney girdisi, timeout ve sandbox referansı; status'ta phase, conditions, verdict ve evidence referansı.
 - [ ] Reconciliation durumları: Pending → Baseline → Candidate → Evaluating → terminal sonuç; temizleme ayrıca güvenilir biçimde izlenir.
@@ -106,8 +106,8 @@ Verilen kararlar (2026-12-22; sürümler aynı gün resmi kaynaklardan kontrol e
 
 Açık kararlar:
 - Open source lisansı: yayına kadar ertelendi; repo herkese açılmadan önce seçilecek. Yayın kararı ayrıca Mert'in onayını gerektirir.
-- API group, ilk CRD ismi (ValidationRun geçici öneri), spec ve status sözleşmesi: M2 öncesi tasarlanacak.
-- M2'de kontrol cluster'ı ile deney cluster'ının ayrılması ve deney kubeconfig'inin controller'a verilme yöntemi: M2 öncesi tasarlanacak.
+- API group, ilk CRD ismi (ValidationRun geçici öneri), spec ve status sözleşmesi: öneri bölüm 9'da, onay bekliyor.
+- M2'de kontrol cluster'ı ile deney cluster'ının ayrılması ve deney kubeconfig'inin controller'a verilme yöntemi: öneri bölüm 9'da, onay bekliyor.
 - AI sağlayıcısı, retry limitleri, performans threshold'ları: ilgili aşamada seçilecek.
 6. İlerleme ve karar kaydı
 Tarih	Durum	Karar / kanıt
@@ -119,7 +119,8 @@ Tarih	Durum	Karar / kanıt
 2026-12-22	M1 adım 3	Test cluster'ını açma, kimliğini doğrulama, image yükleme ve silme yazıldı; kube-verdict-2 cleanup komutu eklendi. Sahiplik kaydı cluster'dan önce yazılır, kaydı olmayan cluster silinmez. Gerçek Kind testleri geçti: normal kullanım, iptal ve SIGKILL; iki kesinti testi ayrıca beşer kez tekrarlandı, container veya volume kalmadı. Testler kullanıcının kubeconfig'inin ve cluster listesinin değişmediğini de denetliyor.
 2026-12-22	M1 adım 4	kube-verdict-2 run komutu: cluster açar, baseline ve adayları sırayla dener, karar verir, evidence.json ve report.md yazar, cluster'ı siler. Gerçek Kind'da gözlenen: A=FAIL (çıkış kodu 1, read-only file system), B=PASS; var olmayan image'da INCONCLUSIVE. Loglarda parola benzeri değerler basit bir desenle gizlenir, bu gerçek sistem logları için yeterli sayılmaz. MVP sınırı: baseline tek replica olmalı. hack/manual-demo.sh kaldırıldı; inceleme için --keep var.
 2026-12-22	M1 adım 5	Egress engeli ve deney sırasında kesinti gerçek Kind'da test edildi; README ve docs/example-report.md eklendi, README komutları temiz bir kopyada doğrulandı. Cluster açıp silme testi, aynı yolu kapsayan run testleriyle birleştirildi. M1 kabul ölçütleri karşılandı.
-Bir sonraki iş: M2 planı (operatör, CRD sözleşmesi, kontrol ve deney cluster'larının ayrılması). M2 uygulaması Mert'in onayını gerektirir. Her adım tek satırlık bir commit ile kapanır.
+2026-12-23	M2 planı	Operatör planı bölüm 9'a yazıldı. Kod yok, onay bekliyor.
+Bir sonraki iş: Mert onaylarsa M2 adım 1. Her adım tek satırlık bir commit ile kapanır.
 
 7. Ortam bulguları (2026-12-22, salt okunur)
 - Ubuntu 24.04, 16 çekirdek, 30 GB RAM (22 GB kullanılabilir), 24 GB boş disk (%88 dolu). Docker verisi ayrı bir bölümde (/mnt/data, 14 GB boş). Tek node'lu Kind için yeterli; iki disk de izlenmeli.
@@ -184,3 +185,45 @@ Riskler ve varsayımlar:
 - NetworkPolicy 2026-12-22'de e2e'de ölçüldü: Pod'dan Pod'a bağlantı kural varken kesiliyor, kural silinince açılıyor. Pod'un ilk saniyeleri ve cluster dışına erişim ayrıca ölçülmedi.
 - Kind, cluster silinse de paylaşılan "kind" Docker ağını bırakır. Sahipliği bize özel olmadığı için silinmez.
 - Varsayım: Docker'ın kullandığı diskte 5 GB'tan az yer varsa ön kontrol durur; timeout cluster için 3 dakika, koşul başına 90 saniye. Ölçümle ayarlanır.
+
+9. M2 uygulama planı (öneri, onay bekliyor)
+Hedef: Deneyi terminal yerine Kubernetes'ten başlatmak. Kullanıcı bir ValidationRun kaydı oluşturur, operatör deneyi yürütür, sonucu aynı kaydın status alanına yazar.
+
+Mimari:
+- İki yerel Kind cluster'ı: kontrol cluster'ında operatör ve ValidationRun kayıtları, deney cluster'ında yalnızca denenen uygulamalar.
+- Cluster'ları ve image yüklemeyi yine yerel CLI yapar. Operatörün Docker erişimi yoktur, bu yüzden deney başına yeni cluster açamaz.
+- M1'den fark: deney cluster'ı kalıcıdır, her deney kendi yeni namespace'ini alır ve bitince silinir. CLI'daki run komutu deney başına yeni cluster açmaya devam eder.
+
+Kararlar ve gerekçeleri:
+- API: kube-verdict-2.fahrimert.github.io/v1alpha1, kind ValidationRun. Grup adı, sahibi belli bir alan adına dayanır.
+- Bir ValidationRun tek yamayı dener. Böylece kubectl get çıktısında her satırın tek bir kararı olur; A ve B iki ayrı kayıttır.
+- Spec: baseline Deployment, Service, patch ve timeout. Oluşturulduktan sonra değiştirilemez; değişen girdi yeni kayıt demektir.
+- Status: phase, conditions, verdict, reason ve kanıt ConfigMap'inin adı. Kanıt ConfigMap'i kayda aittir ve onunla birlikte silinir.
+- Aşamalar: Pending → Baseline → Candidate → Completed. Her reconcile kısa bir iş yapıp durumu kaydeder, uzun beklemez. Operatör yeniden başlarsa status ve cluster'daki kaynaklardan devam eder.
+- Çift deneyi önleme: namespace adı kaydın UID'sinden türetilir. Var olan namespace yalnızca aynı UID etiketini taşıyorsa kullanılır, aksi halde durulur.
+- Temizlik: finalizer, kayıt silinse bile önce o deneye ait namespace'leri siler.
+- Deney cluster'ı kimliği: kurulumda bırakılan bir işaret kontrol edilir; işaret yoksa veya uyuşmuyorsa operatör hiçbir şey oluşturmaz.
+- Yetki: operatör kontrol cluster'ında yalnızca kendi kayıtlarına, kanıt ConfigMap'lerine ve tek bir Secret'a; deney cluster'ında admin yerine kısıtlı bir service account'a sahiptir.
+- Araçlar: controller-runtime v0.25.3, controller-tools v0.22.0, envtest v1.36.2 (2026-12-23'te resmi kaynaklardan kontrol edildi). Kubebuilder düzeni geçici bir klasörde üretilip gereken dosyalar alınır, çünkü kubebuilder init var olan Makefile nedeniyle bu repo'da çalışmaz.
+
+Adımlar:
+- [ ] 1. En riskli nokta: kontrol cluster'ındaki bir Pod'dan deney cluster'ına erişim denemesi. M1 deney akışını, davranışını değiştirmeden kısa adımlara bölme.
+- [ ] 2. ValidationRun tanımı ve girdi doğrulaması; gerçek API server ile test (envtest).
+- [ ] 3. Operatörün kendisi: aşamalar, kanıt, finalizer, yeniden başlatma testleri.
+- [ ] 4. Kurulum: iki cluster'ı hazırlayan ve kaldıran komutlar, kısıtlı yetkiler, operatör image'ı.
+- [ ] 5. Uçtan uca testler ve README.
+
+Kabul ölçütleri:
+- [ ] kubectl apply ile A kaydı FAIL, B kaydı PASS olur; sonuç kubectl get ve describe ile görülür.
+- [ ] Operatör deney ortasında öldürülünce deney kaldığı yerden sürer, ikinci bir deney oluşmaz.
+- [ ] Deney ortasında kayıt silinince deneye ait namespace'ler silinir, başka kaynak etkilenmez.
+- [ ] Deney cluster'ı erişilemez veya image eksikse sonuç INCONCLUSIVE olur.
+- [ ] İşaretsiz bir cluster'a hiçbir şey yazılmaz.
+- [ ] Operatör Docker'a erişemez; yetkileri testle gösterilir.
+- [ ] M1 komutları ve testleri aynı sonuçları verir.
+
+Riskler:
+- Pod'dan diğer Kind cluster'ına erişim Docker ağına ve DNS'e bağlıdır; varsayımdır, adım 1'de denenir.
+- Kalıcı deney cluster'ı deneyler arasında daha zayıf ayrım sağlar: node ve image önbelleği ortaktır. Aynı anda çalışan deneyler birbirini yavaşlatabilir; bu FAIL değil INCONCLUSIVE üretmelidir.
+- Deney cluster'ı kalıcı olarak yok olursa finalizer kaydın silinmesini bekletebilir; çıkış yolu adım 3'te tasarlanıp test edilir.
+- Kapsam dışı: Helm paketi, uzak cluster'lar, Kyverno, AI.
