@@ -1,7 +1,7 @@
 KubeVerdict — Proje planı
 Repo: kube-verdict-2
 Çalışma adı: KubeVerdict (Kanıtlı Yama, önceki çalışma adı PatchProof)
-Durum: 22 Aralık 2026 — M0 ve M1 tamamlandı. kube-verdict-2 run komutu readOnlyRootFilesystem yamalarını yerel Kind cluster'ında deneyip karar ve rapor üretiyor. M2 (operatör) planı onaylandı (bölüm 9) ve adım 1 tamamlandı; operatör henüz yok.
+Durum: 22 Aralık 2026 — M0 ve M1 tamamlandı. kube-verdict-2 run komutu readOnlyRootFilesystem yamalarını yerel Kind cluster'ında deneyip karar ve rapor üretiyor. M2 (operatör) planı onaylandı (bölüm 9) ve adım 1-2 tamamlandı: ValidationRun kaydı tanımlı, ama onu işleyecek operatör henüz yok.
 Çalışma biçimi: Bir milestone planla → Mert onaylasın → uygula ve test et → sonuçları yaz → dur.
 Don't trust the patch. Trust the evidence.
 
@@ -121,7 +121,8 @@ Tarih	Durum	Karar / kanıt
 2026-12-22	M1 adım 5	Egress engeli ve deney sırasında kesinti gerçek Kind'da test edildi; README ve docs/example-report.md eklendi, README komutları temiz bir kopyada doğrulandı. Cluster açıp silme testi, aynı yolu kapsayan run testleriyle birleştirildi. M1 kabul ölçütleri karşılandı.
 2026-12-23	M2 planı	Operatör planı bölüm 9'a yazıldı. Kod yok, onay bekliyor.
 2026-12-23	M2 adım 1	Mert planı onayladı. İki Kind cluster'ı arasında Pod'dan API erişimi denendi ve çalıştı. Deney akışı, durumu saklanabilen kısa adımlara (verify.Step) bölündü; CLI aynı adımları kullanıyor. Namespace'lere sahiplik etiketi eklendi, başkasına ait namespace'e yazılmaz. Geçici API hataları artık süre dolana kadar tekrar deneniyor. e2e denetimi artık cluster listesinin değişmesine değil, testlerin çalıştırdığı Kind komutlarına bakıyor; böylece aynı anda Kind kullanan başka programlar yanlış alarm üretmiyor.
-Bir sonraki iş: M2 adım 2 (ValidationRun tanımı ve envtest). Her adım tek satırlık bir commit ile kapanır.
+2026-12-24	M2 adım 2	ValidationRun API'si (api/v1alpha1), üretilen CRD (config/crd) ve iki örnek kayıt (demo/validationruns) eklendi. Gerçek API server'a karşı (envtest 1.36.2) test edildi: örnekler demo dosyalarıyla aynı iş yükünü veriyor, geçersiz girdiler ve sonradan spec değişikliği reddediliyor, kullanıcı kayıt oluştururken verdict yazamıyor. API server'ın göremediği hataları (izinsiz veya yanlış yazılmış alan) operatör tarafındaki kontrol yakalıyor. make check artık bu testleri de çalıştırıyor ve make tools gerektiriyor.
+Bir sonraki iş: M2 adım 3 (operatör: aşamalar, kanıt, finalizer, yeniden başlatma testleri). Her adım tek satırlık bir commit ile kapanır.
 
 7. Ortam bulguları (2026-12-22, salt okunur)
 - Ubuntu 24.04, 16 çekirdek, 30 GB RAM (22 GB kullanılabilir), 24 GB boş disk (%88 dolu). Docker verisi ayrı bir bölümde (/mnt/data, 14 GB boş). Tek node'lu Kind için yeterli; iki disk de izlenmeli.
@@ -187,7 +188,7 @@ Riskler ve varsayımlar:
 - Kind, cluster silinse de paylaşılan "kind" Docker ağını bırakır. Sahipliği bize özel olmadığı için silinmez.
 - Varsayım: Docker'ın kullandığı diskte 5 GB'tan az yer varsa ön kontrol durur; timeout cluster için 3 dakika, koşul başına 90 saniye. Ölçümle ayarlanır.
 
-9. M2 uygulama planı (onaylandı 2026-12-23, adım 1 tamamlandı)
+9. M2 uygulama planı (onaylandı 2026-12-23, adım 1-2 tamamlandı)
 Hedef: Deneyi terminal yerine Kubernetes'ten başlatmak. Kullanıcı bir ValidationRun kaydı oluşturur, operatör deneyi yürütür, sonucu aynı kaydın status alanına yazar.
 
 Mimari:
@@ -209,7 +210,7 @@ Kararlar ve gerekçeleri:
 
 Adımlar:
 - [x] 1. En riskli nokta: kontrol cluster'ındaki bir Pod'dan deney cluster'ına erişim denemesi. M1 deney akışını, davranışını değiştirmeden kısa adımlara bölme.
-- [ ] 2. ValidationRun tanımı ve girdi doğrulaması; gerçek API server ile test (envtest).
+- [x] 2. ValidationRun tanımı ve girdi doğrulaması; gerçek API server ile test (envtest).
 - [ ] 3. Operatörün kendisi: aşamalar, kanıt, finalizer, yeniden başlatma testleri.
 - [ ] 4. Kurulum: iki cluster'ı hazırlayan ve kaldıran komutlar, kısıtlı yetkiler, operatör image'ı.
 - [ ] 5. Uçtan uca testler ve README.

@@ -4,7 +4,7 @@
 
 A security scanner can tell you that a Kubernetes setting should change. It cannot tell you whether your application still works afterwards. KubeVerdict applies the patch in a throwaway cluster, runs the application, and reports what happened.
 
-> **Status: early.** KubeVerdict currently verifies one setting, `readOnlyRootFilesystem`, from the command line. The Kubernetes operator is planned, not built.
+> **Status: early.** KubeVerdict currently verifies one setting, `readOnlyRootFilesystem`, from the command line. A Kubernetes operator is in progress: its `ValidationRun` API is defined, but nothing acts on it yet.
 
 ## Example
 
@@ -30,7 +30,7 @@ You need Linux on amd64, Docker, Go 1.22 or newer, `make` and `curl`. Go downloa
 ```bash
 git clone https://github.com/fahrimert/kube-verdict-2.git
 cd kube-verdict-2
-make tools   # installs pinned versions of Kind and golangci-lint into ./bin
+make tools   # installs pinned versions of Kind and the development tools into ./bin
 make demo    # creates a cluster, tries both patches, deletes the cluster
 ```
 
@@ -99,7 +99,7 @@ Add `--keep` to leave the cluster running for inspection. `bin/kube-verdict-2 cl
 ## Development
 
 ```bash
-make check   # formatting, vet and unit tests with the race detector
+make check   # formatting, vet, unit tests and API tests with the race detector
 make lint    # static analysis
 make e2e     # tests against real Kind clusters, about 90 seconds
 ```
@@ -112,6 +112,8 @@ make e2e     # tests against real Kind clusters, about 90 seconds
 | `internal/check` | Security and configuration checks on live Pods |
 | `internal/verify` | Runs the experiment and decides the verdict |
 | `internal/evidence` | Writes the report |
+| `api`, `config/crd` | `ValidationRun` API for the operator |
+| `internal/controller` | The operator, in progress |
 | `demo` | Demo application, baseline and patches |
 
 The roadmap is in [PLANS.md](PLANS.md) (in Turkish).
