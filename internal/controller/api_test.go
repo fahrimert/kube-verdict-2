@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	"sigs.k8s.io/yaml"
@@ -25,7 +25,10 @@ const demo = "../../demo"
 
 // apiClient talks to a real API server without any nodes. It is started for
 // these tests only.
-var apiClient client.Client
+var (
+	apiConfig *rest.Config
+	apiClient client.WithWatch
+)
 
 func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
@@ -37,18 +40,18 @@ func runTests(m *testing.M) int {
 		return 1
 	}
 	server := &envtest.Environment{CRDDirectoryPaths: []string{"../../config/crd"}, ErrorIfCRDPathMissing: true}
-	config, err := server.Start()
-	if err != nil {
+	var err error
+	if apiConfig, err = server.Start(); err != nil {
 		log.Printf("start API server: %v", err)
 		return 1
 	}
 	defer func() { _ = server.Stop() }()
-	scheme := runtime.NewScheme()
-	if err := v1alpha1.AddToScheme(scheme); err != nil {
+	scheme, err := newScheme()
+	if err != nil {
 		log.Print(err)
 		return 1
 	}
-	if apiClient, err = client.New(config, client.Options{Scheme: scheme}); err != nil {
+	if apiClient, err = client.NewWithWatch(apiConfig, client.Options{Scheme: scheme}); err != nil {
 		log.Print(err)
 		return 1
 	}
@@ -82,7 +85,7 @@ func create(t *testing.T, run *v1alpha1.ValidationRun) error {
 	if err == nil {
 		// The test's own context is already cancelled at this point.
 		t.Cleanup(func() {
-			if err := apiClient.Delete(context.Background(), run); err != nil {
+			if err := apiClient.Delete(context.Background(), run); client.IgnoreNotFound(err) != nil {
 				t.Errorf("delete run: %v", err)
 			}
 		})

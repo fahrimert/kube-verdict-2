@@ -17,8 +17,10 @@ import (
 
 const (
 	schemaVersion = "kube-verdict-2/v1alpha1"
-	jsonFile      = "evidence.json"
-	markdownFile  = "report.md"
+
+	// JSONFile and MarkdownFile are the names under which a report is stored.
+	JSONFile     = "evidence.json"
+	MarkdownFile = "report.md"
 
 	scope = "PASS means that the checks in this report passed under the recorded test conditions. " +
 		"It does not prove that a patch is safe in another environment."
@@ -45,8 +47,8 @@ type Report struct {
 // Environment identifies the test conditions.
 type Environment struct {
 	Cluster           string `json:"cluster"`
-	KindVersion       string `json:"kindVersion"`
-	NodeImage         string `json:"nodeImage"`
+	KindVersion       string `json:"kindVersion,omitempty"`
+	NodeImage         string `json:"nodeImage,omitempty"`
 	KubernetesVersion string `json:"kubernetesVersion,omitempty"`
 }
 
@@ -76,21 +78,31 @@ func (r *Report) AddInput(role, path string, data []byte) {
 
 // Write stores the report as JSON and Markdown and returns the Markdown path.
 func (r *Report) Write(dir string) (string, error) {
-	data, err := json.MarshalIndent(r, "", "  ")
+	data, err := r.JSON()
 	if err != nil {
-		return "", fmt.Errorf("encode evidence: %w", err)
+		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(dir, jsonFile), append(data, '\n'), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, JSONFile), data, 0o600); err != nil {
 		return "", fmt.Errorf("write evidence: %w", err)
 	}
-	path := filepath.Join(dir, markdownFile)
-	if err := os.WriteFile(path, []byte(r.markdown()), 0o600); err != nil {
+	path := filepath.Join(dir, MarkdownFile)
+	if err := os.WriteFile(path, []byte(r.Markdown()), 0o600); err != nil {
 		return "", fmt.Errorf("write report: %w", err)
 	}
 	return path, nil
 }
 
-func (r *Report) markdown() string {
+// JSON returns the report for tools.
+func (r *Report) JSON() ([]byte, error) {
+	data, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("encode evidence: %w", err)
+	}
+	return append(data, '\n'), nil
+}
+
+// Markdown returns the report for people.
+func (r *Report) Markdown() string {
 	var b strings.Builder
 	line := func(format string, args ...any) { _, _ = fmt.Fprintf(&b, format+"\n", args...) }
 
@@ -148,7 +160,9 @@ func (r *Report) markdown() string {
 	line("- Finished: %s", r.FinishedAt.Format(time.RFC3339))
 	line("- Cluster: `%s`", r.Environment.Cluster)
 	line("- Kubernetes: %s", text(r.Environment.KubernetesVersion))
-	line("- Kind: %s, node image `%s`", r.Environment.KindVersion, r.Environment.NodeImage)
+	if r.Environment.KindVersion != "" {
+		line("- Kind: %s, node image `%s`", r.Environment.KindVersion, r.Environment.NodeImage)
+	}
 	for _, input := range r.Inputs {
 		line("- %s: `%s`, SHA-256 `%s`", input.Role, input.Path, input.SHA256)
 	}

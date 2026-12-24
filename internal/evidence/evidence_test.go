@@ -45,7 +45,7 @@ func TestWrite(t *testing.T) {
 		}
 	}
 
-	data, err := os.ReadFile(filepath.Join(dir, jsonFile))
+	data, err := os.ReadFile(filepath.Join(dir, JSONFile))
 	if err != nil {
 		t.Fatal(err)
 	}

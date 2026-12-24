@@ -1,7 +1,6 @@
 package v1alpha1
 
 import (
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 )
@@ -52,6 +51,71 @@ const (
 	PhaseCompleted Phase = "Completed"
 )
 
+const (
+	// ConditionAccepted tells whether the inputs may be run at all.
+	ConditionAccepted = "Accepted"
+	// ConditionCleanedUp tells whether everything the run created in the test
+	// cluster is gone.
+	ConditionCleanedUp = "CleanedUp"
+)
+
+// CheckResult is the outcome of one check.
+// +kubebuilder:validation:Enum=passed;failed;unknown
+type CheckResult string
+
+// CaseStatus is what was observed when the workload was tried once, with or
+// without the patch. The operator also uses it to continue after a restart.
+type CaseStatus struct {
+	// Namespace is where the workload runs in the test cluster.
+	// +required
+	Namespace string `json:"namespace"`
+	// StartedAt is when the operator decided to start the workload.
+	// +required
+	StartedAt metav1.Time `json:"startedAt"`
+	// ReadyAt is when the Pod was first seen ready.
+	// +optional
+	ReadyAt *metav1.Time `json:"readyAt,omitempty"`
+	// FinishedAt is when all checks had a final result.
+	// +optional
+	FinishedAt *metav1.Time `json:"finishedAt,omitempty"`
+	// Pod is the name of the observed Pod.
+	// +optional
+	Pod string `json:"pod,omitempty"`
+	// ImageIDs are the images that really ran, by container name.
+	// +optional
+	ImageIDs map[string]string `json:"imageIDs,omitempty"`
+	// Applied tells whether the live Pod has the intended configuration.
+	// +optional
+	Applied CheckResult `json:"applied,omitempty"`
+	// Security tells whether the live Pod passes the security check.
+	// +optional
+	Security CheckResult `json:"security,omitempty"`
+	// Ready tells whether the Pod became ready.
+	// +optional
+	Ready CheckResult `json:"ready,omitempty"`
+	// Smoke tells whether the application answered the smoke test correctly.
+	// +optional
+	Smoke CheckResult `json:"smoke,omitempty"`
+	// ExitCode is the last non-zero container exit code.
+	// +optional
+	ExitCode int32 `json:"exitCode,omitempty"`
+	// InfraError is a problem outside the application.
+	// +optional
+	InfraError string `json:"infraError,omitempty"`
+}
+
+// EvidenceReference points to the report of a run.
+type EvidenceReference struct {
+	// ConfigMap is the name of a ConfigMap in the namespace of the run. Its key
+	// report.md is for reading, evidence.json for tools.
+	// +required
+	ConfigMap string `json:"configMap"`
+	// SHA256 is the checksum of evidence.json. It shows whether the ConfigMap
+	// was changed afterwards.
+	// +required
+	SHA256 string `json:"sha256"`
+}
+
 // ValidationRunStatus says what happened.
 type ValidationRunStatus struct {
 	// Phase tells how far the run has come.
@@ -77,9 +141,17 @@ type ValidationRunStatus struct {
 	// +optional
 	CompletedAt *metav1.Time `json:"completedAt,omitempty"`
 
-	// Evidence names the ConfigMap in the same namespace that holds the report.
+	// Baseline is what was observed without the patch.
 	// +optional
-	Evidence *corev1.LocalObjectReference `json:"evidence,omitempty"`
+	Baseline *CaseStatus `json:"baseline,omitempty"`
+
+	// Candidate is what was observed with the patch.
+	// +optional
+	Candidate *CaseStatus `json:"candidate,omitempty"`
+
+	// Evidence points to the report.
+	// +optional
+	Evidence *EvidenceReference `json:"evidence,omitempty"`
 
 	// Conditions describe the run in more detail.
 	// +optional
@@ -96,6 +168,7 @@ type ValidationRunStatus struct {
 // +kubebuilder:printcolumn:name="Verdict",type=string,JSONPath=`.status.verdict`
 // +kubebuilder:printcolumn:name="Reason",type=string,JSONPath=`.status.reason`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
+// +kubebuilder:validation:XValidation:rule="size(self.metadata.name) <= 63",message="name must be no more than 63 characters"
 type ValidationRun struct {
 	metav1.TypeMeta `json:",inline"`
 	// +optional

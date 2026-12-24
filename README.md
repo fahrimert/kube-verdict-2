@@ -4,7 +4,7 @@
 
 A security scanner can tell you that a Kubernetes setting should change. It cannot tell you whether your application still works afterwards. KubeVerdict applies the patch in a throwaway cluster, runs the application, and reports what happened.
 
-> **Status: early.** KubeVerdict currently verifies one setting, `readOnlyRootFilesystem`, from the command line. A Kubernetes operator is in progress: its `ValidationRun` API is defined, but nothing acts on it yet.
+> **Status: early.** KubeVerdict currently verifies one setting, `readOnlyRootFilesystem`, from the command line. A Kubernetes operator that does the same for `ValidationRun` resources works in tests, but there is no way to install it yet.
 
 ## Example
 
@@ -107,13 +107,14 @@ make e2e     # tests against real Kind clusters, about 90 seconds
 | Path | Purpose |
 |---|---|
 | `cmd/kube-verdict-2` | Command line |
+| `cmd/kube-verdict-2-operator` | Operator process |
 | `internal/candidate` | Applies patches and enforces the allowlist |
 | `internal/sandbox` | Creates, identifies and deletes test clusters |
 | `internal/check` | Security and configuration checks on live Pods |
 | `internal/verify` | Runs the experiment and decides the verdict |
 | `internal/evidence` | Writes the report |
 | `api`, `config/crd` | `ValidationRun` API for the operator |
-| `internal/controller` | The operator, in progress |
+| `internal/controller` | Carries out `ValidationRun` resources step by step |
 | `demo` | Demo application, baseline and patches |
 
 The roadmap is in [PLANS.md](PLANS.md) (in Turkish).

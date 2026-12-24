@@ -25,8 +25,8 @@ tools: ## Install pinned tools into ./bin
 generate: ## Generate API code and the CRD from the Go types
 	bin/controller-gen object crd paths=./api/... output:crd:dir=config/crd
 
-build: ## Build the CLI
-	go build -trimpath -o bin/kube-verdict-2 ./cmd/kube-verdict-2
+build: ## Build the CLI and the operator
+	go build -trimpath -o bin/ ./cmd/...
 
 check: generate ## Formatting, vet, unit tests and tests against a local API server
 	@test -z "$$(gofmt -l api cmd internal demo test)" || { gofmt -l api cmd internal demo test; exit 1; }

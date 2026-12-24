@@ -96,6 +96,148 @@ spec:
           status:
             description: ValidationRunStatus says what happened.
             properties:
+              baseline:
+                description: Baseline is what was observed without the patch.
+                properties:
+                  applied:
+                    description: Applied tells whether the live Pod has the intended
+                      configuration.
+                    enum:
+                    - passed
+                    - failed
+                    - unknown
+                    type: string
+                  exitCode:
+                    description: ExitCode is the last non-zero container exit code.
+                    format: int32
+                    type: integer
+                  finishedAt:
+                    description: FinishedAt is when all checks had a final result.
+                    format: date-time
+                    type: string
+                  imageIDs:
+                    additionalProperties:
+                      type: string
+                    description: ImageIDs are the images that really ran, by container
+                      name.
+                    type: object
+                  infraError:
+                    description: InfraError is a problem outside the application.
+                    type: string
+                  namespace:
+                    description: Namespace is where the workload runs in the test
+                      cluster.
+                    type: string
+                  pod:
+                    description: Pod is the name of the observed Pod.
+                    type: string
+                  ready:
+                    description: Ready tells whether the Pod became ready.
+                    enum:
+                    - passed
+                    - failed
+                    - unknown
+                    type: string
+                  readyAt:
+                    description: ReadyAt is when the Pod was first seen ready.
+                    format: date-time
+                    type: string
+                  security:
+                    description: Security tells whether the live Pod passes the security
+                      check.
+                    enum:
+                    - passed
+                    - failed
+                    - unknown
+                    type: string
+                  smoke:
+                    description: Smoke tells whether the application answered the
+                      smoke test correctly.
+                    enum:
+                    - passed
+                    - failed
+                    - unknown
+                    type: string
+                  startedAt:
+                    description: StartedAt is when the operator decided to start the
+                      workload.
+                    format: date-time
+                    type: string
+                required:
+                - namespace
+                - startedAt
+                type: object
+              candidate:
+                description: Candidate is what was observed with the patch.
+                properties:
+                  applied:
+                    description: Applied tells whether the live Pod has the intended
+                      configuration.
+                    enum:
+                    - passed
+                    - failed
+                    - unknown
+                    type: string
+                  exitCode:
+                    description: ExitCode is the last non-zero container exit code.
+                    format: int32
+                    type: integer
+                  finishedAt:
+                    description: FinishedAt is when all checks had a final result.
+                    format: date-time
+                    type: string
+                  imageIDs:
+                    additionalProperties:
+                      type: string
+                    description: ImageIDs are the images that really ran, by container
+                      name.
+                    type: object
+                  infraError:
+                    description: InfraError is a problem outside the application.
+                    type: string
+                  namespace:
+                    description: Namespace is where the workload runs in the test
+                      cluster.
+                    type: string
+                  pod:
+                    description: Pod is the name of the observed Pod.
+                    type: string
+                  ready:
+                    description: Ready tells whether the Pod became ready.
+                    enum:
+                    - passed
+                    - failed
+                    - unknown
+                    type: string
+                  readyAt:
+                    description: ReadyAt is when the Pod was first seen ready.
+                    format: date-time
+                    type: string
+                  security:
+                    description: Security tells whether the live Pod passes the security
+                      check.
+                    enum:
+                    - passed
+                    - failed
+                    - unknown
+                    type: string
+                  smoke:
+                    description: Smoke tells whether the application answered the
+                      smoke test correctly.
+                    enum:
+                    - passed
+                    - failed
+                    - unknown
+                    type: string
+                  startedAt:
+                    description: StartedAt is when the operator decided to start the
+                      workload.
+                    format: date-time
+                    type: string
+                required:
+                - namespace
+                - startedAt
+                type: object
               completedAt:
                 description: CompletedAt is when the verdict was reached.
                 format: date-time
@@ -161,20 +303,22 @@ spec:
                 - type
                 x-kubernetes-list-type: map
               evidence:
-                description: Evidence names the ConfigMap in the same namespace that
-                  holds the report.
+                description: Evidence points to the report.
                 properties:
-                  name:
-                    default: ""
+                  configMap:
                     description: |-
-                      Name of the referent.
-                      This field is effectively required, but due to backwards compatibility is
-                      allowed to be empty. Instances of this type with an empty value here are
-                      almost certainly wrong.
-                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                      ConfigMap is the name of a ConfigMap in the namespace of the run. Its key
+                      report.md is for reading, evidence.json for tools.
                     type: string
+                  sha256:
+                    description: |-
+                      SHA256 is the checksum of evidence.json. It shows whether the ConfigMap
+                      was changed afterwards.
+                    type: string
+                required:
+                - configMap
+                - sha256
                 type: object
-                x-kubernetes-map-type: atomic
               phase:
                 description: Phase tells how far the run has come.
                 enum:
@@ -204,6 +348,9 @@ spec:
         required:
         - spec
         type: object
+        x-kubernetes-validations:
+        - message: name must be no more than 63 characters
+          rule: size(self.metadata.name) <= 63
     served: true
     storage: true
     subresources:
