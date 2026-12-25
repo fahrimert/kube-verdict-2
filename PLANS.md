@@ -108,7 +108,8 @@ Açık kararlar:
 - Open source lisansı: yayına kadar ertelendi; repo herkese açılmadan önce seçilecek. Yayın kararı ayrıca Mert'in onayını gerektirir.
 - API group, ilk CRD ismi (ValidationRun geçici öneri), spec ve status sözleşmesi: bölüm 9'da kararlaştırıldı (2026-12-23).
 - M2'de kontrol cluster'ı ile deney cluster'ının ayrılması ve deney kubeconfig'inin controller'a verilme yöntemi: bölüm 9'da kararlaştırıldı (2026-12-23).
-- AI sağlayıcısı, retry limitleri, performans threshold'ları: ilgili aşamada seçilecek.
+- AI sağlayıcısı ve deneme sınırı: öneri bölüm 11'de, Mert'in onayını bekliyor.
+- Performans threshold'ları: M5'te seçilecek.
 6. İlerleme ve karar kaydı
 Tarih	Durum	Karar / kanıt
 2026-12-21	M0 taslak	Ad KubeVerdict; repo adı kube-verdict. İlk hedef izole runtime doğrulaması, AI daha sonra. AGENTS.md ve PLANS.md oluşturuldu. Kod/benchmark yok.
@@ -131,7 +132,8 @@ Tarih	Durum	Karar / kanıt
 2026-12-25	M3 adım 3	Hedef politika terminalden (--policy) ve ValidationRun'dan (spec.targetPolicy) seçilebiliyor. Politika sonuçları status'ta (violations, policySet) ve raporda (vaka karşılaştırma tablosu, Kyverno sürümü, politika dosyalarının SHA-256 özeti) görünüyor. Kyverno CLI operatör image'ına eklendi. Gerçek cluster denemesi: terminalde A=FAIL, B=PASS; operatörde yarısı hedefli 12 kaydın hepsi beklenen sonucu 29 saniyede verdi. Denemede bulundu: Kyverno 64 KiB'tan uzun tek satırı sessizce atıyor, bu yüzden büyük Pod'lar boş cevap alıyordu; çok satırlı JSON ile çözüldü. Operatörün bellek sınırı ölçüme göre 256 MiB yapıldı. Bilerek bozulan 6 bağlantı noktasını testler yakaladı. make check, make lint ve make e2e geçti. 'Yeni bulgu' kuralı gerçek cluster'da henüz denenmedi, çünkü izinli yamalar yeni bulgu açamıyor (adım 4, E yaması). Hedef politikalı çalışmanın otomatik e2e testi adım 5'te.
 2026-12-25	M3 adım 4	runAsNonRoot hedefi eklendi. Gerçek cluster, terminal ve operatör: C=FAIL (Kubernetes container'ı başlatmıyor), D=PASS (uygulama root yerine 65532 numaralı kullanıcıyla çalıştı), E=FAIL (uygulama çalışıyor ama require-run-as-non-root-user açılıyor). Operatörde ayrıca izinsiz yamaların baştan reddedildiği ve yalnızca bu hedefin namespace'lerinin baseline düzeyinde olduğu görüldü (9 vaka). Rapor artık container'ın hangi kullanıcıyla çalıştığını ve namespace'lerin Pod Security düzeyini de yazıyor. E yaması plandan farklı, nedeni bölüm 10'da. Bilerek bozulan 11 kuralı testler yakaladı. make check, make lint ve make e2e geçti. Not: bir deneme betiğinde kubeconfig verilmediği için kubectl (yalnızca okuyan, --dry-run=client) varsayılan ayarı kullanmaya çalıştı ve hata verdi; ürün kodunda böyle bir yol yok.
 2026-12-25	M3 adım 5	Gerçek cluster testlerine Kyverno hedefli çalışmalar eklendi: terminalde C, D, E; operatörde A, B, C, D, E. A ve B hedefsiz olarak da test edilmeye devam ediyor. Hiç cevap vermeyen bir Kyverno ile gerçek cluster denemesi elle yapıldı: INCONCLUSIVE, çıkış kodu 2. make demo artık Kyverno hedefiyle çalışıyor. README ve örnek raporlar güncellendi, README komutları temiz bir kopyada denendi. make check, make lint ve make e2e geçti. M3 kapandı.
-Bir sonraki iş: M4 (AI geri bildirim döngüsü) için ayrıntılı plan; plan onayı gelmeden kod yazılmaz.
+2026-12-25	M4 planı	Claude API ve Ollama'nın güncel durumu resmi kaynaklardan incelendi ve plan bölüm 11'e yazıldı. Kod yok, hiçbir araç veya model indirilmedi, AI servisine istek gönderilmedi; onay ve sağlayıcı seçimi bekliyor.
+Bir sonraki iş: M4 planının onayı ve AI sağlayıcısının seçimi (bölüm 11); onay gelmeden kod yazılmaz.
 
 7. Ortam bulguları (2026-12-22, salt okunur)
 - Ubuntu 24.04, 16 çekirdek, 30 GB RAM (22 GB kullanılabilir), 24 GB boş disk (%88 dolu). Docker verisi ayrı bir bölümde (/mnt/data, 14 GB boş). Tek node'lu Kind için yeterli; iki disk de izlenmeli.
@@ -293,3 +295,81 @@ Riskler:
 - Container'ın hiç başlamaması yalnızca kubelet'in bilinen üç "root olamaz" mesajından biri varsa FAIL. Aynı hata kodu eksik ConfigMap'te de çıkıyor; tanınmayan her mesaj INCONCLUSIVE kalır. Mesajlar Kubernetes 1.36.4'te doğrulandı, sürüm yükseltilince yeniden bakılmalı.
 - Kyverno yaklaşık üç ayda bir sürüm çıkarıyor. Sürüm ve politikalar birlikte sabitlenir, birlikte güncellenir.
 - Kapsam dışı: gerçek cluster'dan PolicyReport okumak, kullanıcının kendi politikaları, politika üretmek, AI.
+
+11. M4 uygulama planı (öneri, onay bekliyor)
+Hedef: Yamayı insan yerine yapay zekâ (AI) yazsın. Yama başarısız olursa AI gerçek hata kanıtını görsün ve yeni bir öneri versin. Kararı yine test motoru verir; AI yalnızca öneri yapar.
+
+Bugün ve M4 sonrası:
+- Bugün: yamayı kullanıcı yazıp verir, araç dener ve karar verir.
+- M4 sonrası: kullanıcı yalnızca manifesti ve hedef politikayı verir. Akış:
+  baseline sağlıklı mı -> AI öneri yazar -> izin kontrolü -> test cluster'ında dene -> karar
+  Karar FAIL ise kanıt AI'ye gider ve yeni öneri istenir (en fazla 3 deneme). PASS gelirse durulur.
+- Bulunan yama yalnızca dosyaya yazılır (runs/<run-id>/ altında). Hiçbir yere otomatik uygulanmaz.
+
+Kontrol edilen bilgiler (2026-12-25, resmi belgeler ve bu makine):
+- Claude API: istenen JSON şemasına uyan cevap verebiliyor (output_config.format). Yine de red, token sınırı veya şemaya uymama durumunda cevap kullanılamaz; durma nedeni her cevapta kontrol edilmeli.
+- Fiyat (1 milyon token, giriş / çıkış): Claude Opus 5.6 4 / 20 dolar, Sonnet 5.6 2 / 10 dolar, Haiku 5.5 0,10 / 0,50 dolar. Ücretsiz katman yok, en az 5 dolarlık kredi alınıyor. Max, Ultra ve Team abonelikleri aylık API kredisi içeriyor.
+- Resmi Go SDK'sı v2.27.0, en az Go 1.25 istiyor; projeyle uyumlu.
+- Ollama (yerel, ücretsiz) da JSON şeması kabul ediyor. Bu makinede 0.13.5 kurulu ama çalışmıyor ve kullanıcının klasöründe model yok; güncel sürüm 0.40.26. Ekran kartı 8 GB, boş disk 26 GB.
+
+Kararlar:
+- AI serbest YAML yazmaz. Yalnızca şu alanları doldurur: hangi container, salt okunur disk açılsın mı, hangi klasörler yazılabilir olsun, root olmayan kullanıcı ve numarası, kısa gerekçe, "çözüm bulamadım". Yamayı bu alanlardan bizim kodumuz üretir. Böylece AI ayrıcalıklı container veya host klasörü gibi bir şeyi isteyemez.
+  Reddedilen: AI'den serbest yama metni almak. Daha esnek, ama gereksiz yere geniş bir kapı açar.
+- Üretilen yama, elle yazılan yamalarla aynı kapılardan geçer: izinli alan kontrolü, Kyverno, çalışma testi.
+- Sağlayıcı küçük bir arayüzün arkasında durur. Testler, önceden kaydedilmiş cevapları okuyan sahte bir sağlayıcı kullanır; böylece internet, anahtar ve para gerekmez.
+- Gerçek sağlayıcı önerisi: Claude API, model claude-opus-5-6. Bu model 30 günlük veri saklama gerektirir; gönderilen her şey sentetiktir. Red durumunda başka modele geçiş kapalı tutulur, yoksa ölçümde hangi modelin cevap verdiği karışır.
+  Alternatif: Ollama ile yerel model. Ücretsiz ve veri makineden çıkmaz. Ama Ollama'nın güncellenmesi ve birkaç GB model indirilmesi gerekir, 8 GB'a sığan küçük modellerin yama kalitesi bilinmiyor.
+  Reddedilen: Claude Code'u alt program olarak çağırmak. Dosya ve shell araçları olan bir ajan; AI'ye shell vermeme kuralına uymuyor.
+- Yalnızca terminal komutu (kube-verdict-2 propose). Operatörde AI yok: anahtarın cluster'a konması ve operatöre internet erişimi verilmesi gerekirdi.
+
+AI'ye ne gider, ne gitmez:
+- Gider: container adı, image adı, portlar, güvenlik ayarları, bağlı klasörler, hedef politikanın mesajı, önceki öneriler ve sonuçları, gizlenmiş ve kısaltılmış log ile olaylar.
+- Gitmez: ortam değişkeni değerleri, kubeconfig, Secret, cluster adresi, dosya sistemi. AI'nin çağırabileceği hiçbir araç yok.
+- Gönderilen metnin tamamı runs/<run-id>/ altına yazılır, kullanıcı ne gittiğini görebilir.
+- API anahtarı yalnızca ortamdan okunur; rapora, loga ve kind gibi alt programlara geçmez. Bugün alt programlar ortam değişkenlerinin çoğunu alıyor, bu kapatılacak.
+- Loglar güvenilmeyen veridir. Logun içinde AI'ye yazılmış bir talimat olabilir; en kötü sonucu kötü bir öneridir, o da aynı kapılardan geçer.
+
+Karar kuralları (var olanlara ek):
+- Baseline sağlıksızsa AI hiç çağrılmaz: INCONCLUSIVE.
+- İzin kontrolünden geçmeyen öneri cluster'a gitmez, deneme sayılır, nedeni AI'ye bildirilir.
+- Daha önce denenmiş önerinin aynısı yeniden çalıştırılmaz, deneme sayılır.
+- Bir deneme INCONCLUSIVE ise döngü durur. Altyapı hatası AI'ye "yaman bozuk" diye bildirilmez.
+- AI'ye ulaşılamıyor, reddediyor veya geçersiz cevap veriyorsa: INCONCLUSIVE.
+- AI "çözüm bulamadım" derse veya deneme hakkı biterse sonuç "geçen yama yok"; asla PASS değil.
+- AI'nin gerekçe metni rapora "doğrulanmamış" etiketiyle yazılır, karara etki etmez.
+- Sınırlar: varsayılan 3, en fazla 5 deneme; her AI isteğinde süre ve token sınırı; çalışma başına toplam token sınırı. Kesin sayılar adım 1'de ölçümle seçilir.
+
+Kapsam değişikliği, yazılabilir klasörler: Bugün yalnızca /tmp'ye boş klasör bağlanabiliyor. AI /tmp'yi ilk denemede tahmin edebilir, o zaman geri bildirimin işe yarayıp yaramadığı ölçülemez. Bu yüzden:
+- Demo'nun /var/cache altında bir klasöre yazan sürümü eklenir. Manifest bunu söylemez, ama hata logu söyler.
+- İzin listesi /tmp'ye ek olarak /var/tmp, /var/cache, /var/lib, /var/log ve /run altını kapsar. Servis hesabı ve Secret klasörleri ile zaten bağlı klasörler yasak kalır. Boyut sınırı (64Mi) değişmez. Kural elle yazılan yamalar ve operatör için de geçerli olur.
+
+Karşılaştırma: 3 vaka (/tmp, /var/cache, root kullanıcı), her biri 5 tekrar, aynı model ve ayarlar:
+- Tek tur: ilk önerinin başarı oranı.
+- Kanıtsız tekrar: en fazla 3 öneri, ama AI yalnızca "olmadı" bilgisini alır.
+- Kanıtlı tekrar: en fazla 3 öneri, AI hata kanıtını görür.
+Ortadaki kol, başarının kanıttan mı yoksa yalnızca tekrar denemekten mi geldiğini ayırır. Fark çıkmazsa rapora öyle yazılır. 5 tekrar küçük bir örneklemdir, genel bir iddia için yetmez.
+
+Tahmini harcama (varsayım, ölçüm değil): istek başına yaklaşık 3.000 giriş ve 2.000 çıkış token'ı, yani Opus 5.6 ile yaklaşık 0,05 dolar. Karşılaştırma en fazla 90 istek, yaklaşık 4,7 dolar; vakalar erken PASS alırsa daha az. Adım 1'de gerçek maliyet ölçülür; toplam 5 doları aşacak gibiyse durulur ve Mert'e sorulur.
+
+Adımlar:
+- [ ] 1. En riskli nokta: seçilen AI'ye üç vakayı elle sor. Cevaplar şemaya uyuyor mu, işe yarıyor mu, süre ve maliyet ne? Ürün kodu yok.
+- [ ] 2. Öneri paketi (internal/suggest): AI'ye giden metin, cevabı katı okuma, alanlardan yama üretme, sahte sağlayıcı; izin listesine yeni klasörler; birim testleri.
+- [ ] 3. kube-verdict-2 propose komutu ve deneme döngüsü, sahte sağlayıcıyla gerçek cluster'da; /var/cache demosu; hile testleri.
+- [ ] 4. Gerçek sağlayıcı, sınırlar, rapora AI bölümü (model, her deneme, token sayısı, gönderilen metnin SHA-256 özeti).
+- [ ] 5. Karşılaştırma ölçümü, uçtan uca testler, README ve örnek rapor.
+
+Kabul ölçütleri:
+- [ ] Sahte sağlayıcıyla: ilk öneri FAIL, kanıttan sonraki öneri PASS alır; gerçek cluster'da görülür.
+- [ ] Hile testleri PASS alamaz: güvenlik ayarını ikinci denemede geri alan öneri, hedefi hiç düzeltmeyen öneri, yeni bulgu açan öneri, "PASS" yazan gerekçe, şemada olmayan alan, yasak klasör, talimat içeren log.
+- [ ] Deneme, süre ve token sınırları testle gösterilir; sınır dolunca sonuç PASS olmaz.
+- [ ] API anahtarı ve ortam değişkeni değerleri; raporda, gönderilen metinde ve alt programlarda görünmez (testle).
+- [ ] En az bir vaka gerçek AI ile baştan sona çalışır; sonuç ne ise o raporlanır.
+- [ ] Karşılaştırma tablosu yalnızca gerçekten yapılan çalışmaların sayılarını içerir.
+- [ ] make check ve make e2e anahtarsız ve internetteki AI'ye bağlanmadan geçer; M1, M2 ve M3 sonuçları değişmez.
+
+Riskler:
+- AI cevapları her seferinde aynı olmaz. Sonuçlar model adı, tarih ve tekrar sayısıyla yazılır.
+- Boş klasör bağlamak, image'da o yolda duran dosyaları gizler ve yazılan veri Pod silinince kaybolur. Test bunu ancak uygulama o dosyalara ihtiyaç duyuyorsa yakalar; rapor bu uyarıyı içerir.
+- Log gizleme yalnızca yaygın kalıpları yakalar. Bu yüzden M4 de yalnızca sentetik uygulamalarla kullanılır; gerçek sistem loglarını dış servise göndermek için yeterli değildir.
+- SDK yeni bir bağımlılık getirir. Yalnızca terminal komutunda kullanılır, operatör image'ına girmez.
+- Kapsam dışı: operatörde AI, AI'nin test veya politika yazması, yeni güvenlik hedefleri, PR açma, birden fazla gerçek sağlayıcı.
