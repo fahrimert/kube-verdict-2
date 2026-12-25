@@ -22,6 +22,12 @@ func TestRun(t *testing.T) {
 		{"unknown run", "cleanup --run-id 20261222-120000-abc123", exitError, "no ownership record"},
 		{"run without files", "run", exitError, "are required"},
 		{"run help", "run -h", exitOK, "-patch"},
+		{"nothing installed", "uninstall", exitOK, `no installation named "local"`},
+		{"image without installation", "load-image demo:dev", exitError, "no ownership record"},
+		{"load no image", "load-image", exitError, "exactly one image"},
+		{"install help", "install -h", exitOK, "-name"},
+		{"bad installation name", "install --name ../x", exitError, "invalid run ID or name"},
+		{"install with an argument", "install here", exitError, "unexpected argument"},
 		{"forgotten flag name", "cleanup 20261222-120000-abc123", exitError, "unexpected argument"},
 	}
 	for _, tt := range tests {

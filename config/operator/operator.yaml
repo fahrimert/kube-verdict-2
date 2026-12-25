@@ -1,0 +1,145 @@
+# Runs the operator. The install command adds the Secret "sandbox" with the
+# access to the test cluster.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kube-verdict-2-system
+  labels:
+    app.kubernetes.io/part-of: kube-verdict-2
+    # Rules out host paths, and with them the Docker socket.
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: operator
+  namespace: kube-verdict-2-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kube-verdict-2-operator
+rules:
+  - apiGroups: [kube-verdict-2.fahrimert.github.io]
+    resources: [validationruns]
+    verbs: [get, list, watch, update]
+  - apiGroups: [kube-verdict-2.fahrimert.github.io]
+    resources: [validationruns/status, validationruns/finalizers]
+    verbs: [update]
+  # The evidence is stored next to the run, in whatever namespace that is.
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, create, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kube-verdict-2-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kube-verdict-2-operator
+subjects:
+  - kind: ServiceAccount
+    name: operator
+    namespace: kube-verdict-2-system
+---
+# The lock that lets only one operator work at a time.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: operator-lock
+  namespace: kube-verdict-2-system
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, create, update]
+  - apiGroups: ["", events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: operator-lock
+  namespace: kube-verdict-2-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: operator-lock
+subjects:
+  - kind: ServiceAccount
+    name: operator
+    namespace: kube-verdict-2-system
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: operator
+  namespace: kube-verdict-2-system
+  labels: &labels
+    app.kubernetes.io/name: operator
+    app.kubernetes.io/part-of: kube-verdict-2
+spec:
+  replicas: 1
+  selector:
+    matchLabels: *labels
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      serviceAccountName: operator
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: operator
+          image: kube-verdict-2/operator:dev
+          imagePullPolicy: Never
+          args:
+            - --sandbox-kubeconfig=/etc/kube-verdict-2/sandbox/kubeconfig
+            - --sandbox-id=$(SANDBOX_ID)
+            - --health-address=:8081
+          env:
+            - name: SANDBOX_ID
+              valueFrom:
+                secretKeyRef:
+                  name: sandbox
+                  key: id
+          ports:
+            - name: health
+              containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+            periodSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: sandbox
+              mountPath: /etc/kube-verdict-2/sandbox
+              readOnly: true
+      volumes:
+        - name: sandbox
+          secret:
+            secretName: sandbox
+            defaultMode: 0440
+            items:
+              - key: kubeconfig
+                path: kubeconfig

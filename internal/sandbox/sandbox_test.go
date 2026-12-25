@@ -304,3 +304,54 @@ func TestNewRunID(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestNamedClusterCanBeCreatedAgain(t *testing.T) {
+	t.Parallel()
+	const name = "local-control"
+	kind := newFakeKind(t, "true", removeCluster)
+	assertRecorded := func(want bool) {
+		t.Helper()
+		if got, err := Recorded(kind.cfg, name); err != nil || got != want {
+			t.Errorf("recorded = %t, %v; want %t", got, err, want)
+		}
+	}
+	assertRecorded(false)
+	for range 2 {
+		if err := writeNewRecord(kind.cfg, name); err != nil {
+			t.Fatal(err)
+		}
+		assertRecorded(true)
+		if err := writeNewRecord(kind.cfg, name); !errors.Is(err, os.ErrExist) {
+			t.Errorf("error = %v; the record of a running cluster must stay", err)
+		}
+		if runs, err := Leftovers(kind.cfg); err != nil || len(runs) != 0 {
+			t.Errorf("leftovers = %v, %v; an installation is not a leftover", runs, err)
+		}
+		if err := markDeleted(kind.cfg, name); err != nil {
+			t.Fatal(err)
+		}
+		assertRecorded(false)
+	}
+
+	// A run ID stands for one experiment and its evidence, so it stays used.
+	if err := errors.Join(writeNewRecord(kind.cfg, testRunID), markDeleted(kind.cfg, testRunID)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeNewRecord(kind.cfg, testRunID); !errors.Is(err, os.ErrExist) {
+		t.Errorf("error = %v; a run ID was used twice", err)
+	}
+}
+
+func TestOpenRefusesWithoutProof(t *testing.T) {
+	t.Parallel()
+	kind := newFakeKind(t, "true", removeCluster)
+	if _, err := Open(t.Context(), kind.cfg, "local-sandbox"); !errors.Is(err, ErrNotOwned) {
+		t.Errorf("error = %v, want ErrNotOwned", err)
+	}
+	if err := errors.Join(writeNewRecord(kind.cfg, "local-sandbox"), markDeleted(kind.cfg, "local-sandbox")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(t.Context(), kind.cfg, "local-sandbox"); !errors.Is(err, ErrNotOwned) {
+		t.Errorf("deleted cluster: error = %v, want ErrNotOwned", err)
+	}
+}

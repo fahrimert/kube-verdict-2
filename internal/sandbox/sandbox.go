@@ -106,17 +106,38 @@ func Create(ctx context.Context, cfg Config, runID string) (*Sandbox, error) {
 	return &Sandbox{RunID: runID, Cluster: cluster, REST: restConfig, cfg: cfg}, nil
 }
 
+// Open connects to a cluster that an earlier call of Create left running.
+func Open(ctx context.Context, cfg Config, runID string) (*Sandbox, error) {
+	exists, err := Recorded(cfg, runID)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, fmt.Errorf("cluster %s: %w", ClusterName(runID), ErrNotOwned)
+	}
+	restConfig, err := connect(ctx, cfg, runID)
+	if err != nil {
+		return nil, err
+	}
+	return &Sandbox{RunID: runID, Cluster: ClusterName(runID), REST: restConfig, cfg: cfg}, nil
+}
+
 func start(ctx context.Context, cfg Config, runID string) (*rest.Config, error) {
-	cluster, kubeconfig := ClusterName(runID), cfg.kubeconfig(runID)
 	_, err := run(ctx, cfg.KindPath, "create", "cluster",
-		"--name", cluster,
+		"--name", ClusterName(runID),
 		"--image", NodeImage,
-		"--kubeconfig", kubeconfig,
+		"--kubeconfig", cfg.kubeconfig(runID),
 		"--wait", readyTimeout.String())
 	if err != nil {
 		return nil, fmt.Errorf("create cluster: %w", err)
 	}
-	restConfig, err := loadKubeconfig(kubeconfig, cluster)
+	return connect(ctx, cfg, runID)
+}
+
+// connect confirms that the kubeconfig of runID leads to its own cluster.
+func connect(ctx context.Context, cfg Config, runID string) (*rest.Config, error) {
+	cluster := ClusterName(runID)
+	restConfig, err := loadKubeconfig(cfg.kubeconfig(runID), cluster)
 	if err != nil {
 		return nil, fmt.Errorf("verify cluster: %w", err)
 	}
@@ -128,6 +149,14 @@ func start(ctx context.Context, cfg Config, runID string) (*rest.Config, error) 
 		return nil, fmt.Errorf("verify cluster: %w", err)
 	}
 	return restConfig, nil
+}
+
+// RequireImage fails if the local Docker does not have the image.
+func RequireImage(ctx context.Context, image string) error {
+	if _, err := run(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", image); err != nil {
+		return fmt.Errorf("find image %s: %w", image, err)
+	}
+	return nil
 }
 
 // LoadImage copies a local Docker image into the cluster.
@@ -149,6 +178,12 @@ func (s *Sandbox) LoadImage(ctx context.Context, image string) error {
 
 // Kubeconfig returns the path of the file that gives access to this cluster.
 func (s *Sandbox) Kubeconfig() string { return s.cfg.kubeconfig(s.RunID) }
+
+// InternalServer is the API server address for other containers in Kind's
+// Docker network. It does not work from this machine.
+func (s *Sandbox) InternalServer() string {
+	return "https://" + s.Cluster + "-control-plane:6443"
+}
 
 // Delete removes the cluster. It also works after ctx was cancelled.
 func (s *Sandbox) Delete(ctx context.Context) error {

@@ -1,0 +1,116 @@
+# Gives the operator access to the test cluster. The install command adds the
+# label with the ID of the cluster to the namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kube-verdict-2-system
+  labels:
+    app.kubernetes.io/part-of: kube-verdict-2
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: operator
+  namespace: kube-verdict-2-system
+---
+# Kubernetes fills this Secret with a token. It is valid for as long as the test
+# cluster exists.
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/service-account-token
+metadata:
+  name: operator-token
+  namespace: kube-verdict-2-system
+  annotations:
+    kubernetes.io/service-account.name: operator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kube-verdict-2-operator
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, create, delete]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, create]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [create]
+  # The smoke test.
+  - apiGroups: [""]
+    resources: [services/proxy]
+    verbs: [get]
+  # Turns off API tokens for the tested application.
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    verbs: [create, patch]
+  # The evidence.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kube-verdict-2-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kube-verdict-2-operator
+subjects:
+  - kind: ServiceAccount
+    name: operator
+    namespace: kube-verdict-2-system
+---
+# The role above applies to every namespace, because the names of the test
+# namespaces are not known in advance. On its own that would be close to admin:
+# whoever may create Deployments in kube-system can take over the cluster. This
+# policy limits all changes to namespaces that belong to a run.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: kube-verdict-2-operator
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: ["*"]
+        resources: ["*/*"]
+  matchConditions:
+    - name: operator
+      expression: request.userInfo.username == 'system:serviceaccount:kube-verdict-2-system:operator'
+  variables:
+    # The namespace that is created or deleted, or else the one around the object.
+    - name: target
+      expression: "request.resource.resource != 'namespaces' ? namespaceObject : request.operation == 'DELETE' ? oldObject : object"
+    - name: labels
+      expression: "variables.target != null ? variables.target.metadata.?labels.orValue({}) : {}"
+  validations:
+    - expression: "'kube-verdict-2.fahrimert.github.io/run' in variables.labels"
+      message: the operator may only change namespaces that belong to a run
+      reason: Forbidden
+    - expression: "variables.labels[?'pod-security.kubernetes.io/enforce'].orValue('') == 'restricted'"
+      message: the namespace of a run must enforce the restricted Pod Security Standard
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: kube-verdict-2-operator
+spec:
+  policyName: kube-verdict-2-operator
+  validationActions: [Deny]

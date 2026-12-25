@@ -4,7 +4,7 @@
 
 A security scanner can tell you that a Kubernetes setting should change. It cannot tell you whether your application still works afterwards. KubeVerdict applies the patch in a throwaway cluster, runs the application, and reports what happened.
 
-> **Status: early.** KubeVerdict currently verifies one setting, `readOnlyRootFilesystem`, from the command line. A Kubernetes operator that does the same for `ValidationRun` resources works in tests, but there is no way to install it yet.
+> **Status: early.** KubeVerdict currently verifies one setting, `readOnlyRootFilesystem`. It runs from the command line or as a Kubernetes operator, on local Kind clusters only.
 
 ## Example
 
@@ -88,11 +88,33 @@ A patch may only turn on `readOnlyRootFilesystem` and mount new `emptyDir` volum
 
 Add `--keep` to leave the cluster running for inspection. `bin/kube-verdict-2 cleanup` lists clusters that are still there and deletes one with `--run-id`.
 
+## Run it as an operator
+
+The operator does the same for `ValidationRun` resources. It needs two local clusters: one for itself and the resources, and one that only runs the applications under test. You also need `kubectl`.
+
+```bash
+make install   # creates both clusters and loads the demo image, takes about a minute
+export KUBECONFIG="$PWD/runs/local-control/kubeconfig"
+kubectl apply -f demo/validationruns/
+kubectl get validationruns --watch
+```
+
+```text
+NAME           PHASE       VERDICT   REASON
+demo-patch-a   Completed   FAIL      the application exited with code 1; the baseline did not
+demo-patch-b   Completed   PASS      the finding is fixed and the application passed every check that ran
+```
+
+`kubectl describe validationrun demo-patch-a` shows the single checks and the name of the ConfigMap with the full report. The [samples](demo/validationruns) show how to write your own. Load your image with `bin/kube-verdict-2 load-image IMAGE` first.
+
+`make uninstall` deletes both clusters.
+
 ## Safety
 
 - **Your clusters stay untouched.** KubeVerdict ignores `KUBECONFIG` and `~/.kube/config`. Each run has its own kubeconfig, and nothing is deployed until the cluster has been confirmed to be the one just created.
 - **It deletes only what it created.** Ownership is recorded before the cluster exists, so an interrupted run can still be cleaned up. Clusters without a record are never deleted.
 - **Workloads are restricted.** Test namespaces enforce the `restricted` Pod Security Standard, block outgoing connections and do not hand out API tokens.
+- **The operator has few rights.** It cannot reach Docker or read Secrets through the API. In the test cluster it can only change namespaces that belong to a run, and it refuses a cluster that is not marked as its test cluster.
 - **Kind is not a security sandbox.** Its nodes are privileged containers that share your kernel. Do not run code you do not trust.
 - **Check reports before you share them.** They contain application logs. Only common patterns such as `password=...` are hidden.
 
@@ -113,7 +135,8 @@ make e2e     # tests against real Kind clusters, about 90 seconds
 | `internal/check` | Security and configuration checks on live Pods |
 | `internal/verify` | Runs the experiment and decides the verdict |
 | `internal/evidence` | Writes the report |
-| `api`, `config/crd` | `ValidationRun` API for the operator |
+| `api` | `ValidationRun` API for the operator |
+| `internal/install`, `config` | Installs the operator into two local clusters |
 | `internal/controller` | Carries out `ValidationRun` resources step by step |
 | `demo` | Demo application, baseline and patches |
 

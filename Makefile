@@ -6,11 +6,12 @@ ENVTEST_K8S_VERSION    := 1.36.2
 LINT_SHA256  := 9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
 LINT_NAME    := golangci-lint-$(LINT_VERSION)-linux-amd64
 DEMO_IMAGE   := kube-verdict-2/demo:dev
+OPERATOR_IMAGE := kube-verdict-2/operator:dev
 MANIFESTS    := demo/manifests
 DEMO_FLAGS   := --baseline $(MANIFESTS)/baseline.yaml --service $(MANIFESTS)/service.yaml \
 	--patch $(MANIFESTS)/patch-a.yaml --patch $(MANIFESTS)/patch-b.yaml
 
-.PHONY: tools generate build check lint e2e demo-image demo
+.PHONY: tools generate build check lint e2e demo-image demo operator-image install uninstall
 
 tools: ## Install pinned tools into ./bin
 	GOBIN="$(CURDIR)/bin" go install sigs.k8s.io/kind@$(KIND_VERSION)
@@ -42,6 +43,17 @@ e2e: build demo-image ## Test against real Kind clusters, at most two at a time
 demo-image: ## Build the demo image
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags=-s -o bin/demo-image/demo ./demo/app
 	docker build --quiet --platform linux/amd64 --provenance=false -t $(DEMO_IMAGE) -f demo/app/Dockerfile bin/demo-image
+
+operator-image: ## Build the operator image
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags=-s -o bin/operator-image/operator ./cmd/kube-verdict-2-operator
+	docker build --quiet --platform linux/amd64 --provenance=false -t $(OPERATOR_IMAGE) -f cmd/kube-verdict-2-operator/Dockerfile bin/operator-image
+
+install: build demo-image operator-image ## Run the operator in two local clusters that stay
+	bin/kube-verdict-2 install
+	bin/kube-verdict-2 load-image $(DEMO_IMAGE)
+
+uninstall: build ## Delete both clusters again
+	bin/kube-verdict-2 uninstall
 
 demo: build demo-image ## Verify both demo patches in a throwaway cluster
 	@# Exit code 1 means a candidate failed. Patch A is supposed to.
