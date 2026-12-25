@@ -1,7 +1,7 @@
 KubeVerdict — Proje planı
 Repo: kube-verdict-2
 Çalışma adı: KubeVerdict (Kanıtlı Yama, önceki çalışma adı PatchProof)
-Durum: 25 Aralık 2026 — M0, M1 ve M2 tamamlandı. readOnlyRootFilesystem yamaları iki yolla denenebiliyor: terminalden kube-verdict-2 run ile, veya make install ile kurulan operatöre ValidationRun kaydı vererek. Her ikisi de yalnızca yerel Kind cluster'larında çalışır. M3 (Kyverno) sürüyor (bölüm 10): adım 1-4 tamamlandı. Hedef Kyverno politikası terminalde --policy, operatörde spec.targetPolicy ile seçiliyor; require-ro-rootfs ve require-run-as-nonroot destekleniyor. Hedef verilmezse eski davranış sürüyor.
+Durum: 25 Aralık 2026 — M0, M1, M2 ve M3 tamamlandı. readOnlyRootFilesystem yamaları iki yolla denenebiliyor: terminalden kube-verdict-2 run ile, veya make install ile kurulan operatöre ValidationRun kaydı vererek. Her ikisi de yalnızca yerel Kind cluster'larında çalışır. Hedef Kyverno politikası terminalde --policy, operatörde spec.targetPolicy ile seçiliyor; require-ro-rootfs ve require-run-as-nonroot destekleniyor. Hedef verilmezse eski davranış sürüyor.
 Çalışma biçimi: Bir milestone planla → Mert onaylasın → uygula ve test et → sonuçları yaz → dur.
 Don't trust the patch. Trust the evidence.
 
@@ -73,10 +73,10 @@ M2 — Kubernetes operatörü (tamamlandı, 2026-12-25; ayrıntılı plan: böl�
 - [x] Deneme kimliği, idempotency, retry/timeout, yarım kalan çalışmanın yeniden başlatılması ve finalizer/temizlik planı.
 - [x] İlk doğrulama çekirdeğini operatör üzerinden tetikle. Gereksiz ayrı servis oluşturma; shell/Docker yetkisini controller'a verme.
 Çıkış kriteri: Bir CR oluşturarak aynı başarısız ve başarılı deneyler tekrar edilebiliyor; controller restart/reconcile durumunda çift deney oluşturmuyor; testler ve kubectl get/describe ile sonuç görülebiliyor.
-M3 — Policy entegrasyonu (ayrıntılı plan: bölüm 10)
-- [ ] Kyverno bulgularını normalleştir; ilk etapta yalnız seçili policy ve Deployment.
-- [ ] Hedef ihlalin gerçekten giderildiğini, yeni yasaklı ayar gelmediğini doğrula.
-- [ ] Tekrarlanabilir farklı güvenlik konfigürasyonu vakaları ekle.
+M3 — Policy entegrasyonu (tamamlandı, 2026-12-25; ayrıntılı plan: bölüm 10)
+- [x] Kyverno bulgularını normalleştir; ilk etapta yalnız seçili policy ve Deployment.
+- [x] Hedef ihlalin gerçekten giderildiğini, yeni yasaklı ayar gelmediğini doğrula.
+- [x] Tekrarlanabilir farklı güvenlik konfigürasyonu vakaları ekle.
 M4 — AI geri bildirim döngüsü
 - [ ] Manuel yama yerine sınırlı, sağlayıcıdan bağımsız aday üretimi.
 - [ ] Redakte edilmiş hata kanıtıyla revizyon önerisi; strict schema, izinli alanlar, politika kontrolü, maksimum deneme sayısı.
@@ -130,7 +130,8 @@ Tarih	Durum	Karar / kanıt
 2026-12-25	M3 adım 2	Kyverno'nun cevabını okuyan paket (internal/policy) ve yeni karar kuralları yazıldı. 20 politika kyverno/policies deposunun sabit commit'inden birebir alındı. Rapor yalnızca her politikanın, doğru Pod için, tek ve net bir cevabı varsa kabul ediliyor; 21 bozuk cevap türü testte hata veriyor ve karar INCONCLUSIVE oluyor. Gerçek CLI, demo manifestlerinden ve elle değiştirilmiş halinden üretilen 7 Pod tanımında beklenen bulguları verdi. CLI'a kubeconfig ve ortam değişkenleri verilmiyor. Kodda bilerek bozulan 11 kuralın hepsini testler yakaladı. make check, make lint ve make e2e geçti. Hedef politika henüz komuttan veya ValidationRun'dan seçilemiyor; yeni kurallar bu yüzden gerçek cluster'da uçtan uca denenmedi (adım 3 ve 5).
 2026-12-25	M3 adım 3	Hedef politika terminalden (--policy) ve ValidationRun'dan (spec.targetPolicy) seçilebiliyor. Politika sonuçları status'ta (violations, policySet) ve raporda (vaka karşılaştırma tablosu, Kyverno sürümü, politika dosyalarının SHA-256 özeti) görünüyor. Kyverno CLI operatör image'ına eklendi. Gerçek cluster denemesi: terminalde A=FAIL, B=PASS; operatörde yarısı hedefli 12 kaydın hepsi beklenen sonucu 29 saniyede verdi. Denemede bulundu: Kyverno 64 KiB'tan uzun tek satırı sessizce atıyor, bu yüzden büyük Pod'lar boş cevap alıyordu; çok satırlı JSON ile çözüldü. Operatörün bellek sınırı ölçüme göre 256 MiB yapıldı. Bilerek bozulan 6 bağlantı noktasını testler yakaladı. make check, make lint ve make e2e geçti. 'Yeni bulgu' kuralı gerçek cluster'da henüz denenmedi, çünkü izinli yamalar yeni bulgu açamıyor (adım 4, E yaması). Hedef politikalı çalışmanın otomatik e2e testi adım 5'te.
 2026-12-25	M3 adım 4	runAsNonRoot hedefi eklendi. Gerçek cluster, terminal ve operatör: C=FAIL (Kubernetes container'ı başlatmıyor), D=PASS (uygulama root yerine 65532 numaralı kullanıcıyla çalıştı), E=FAIL (uygulama çalışıyor ama require-run-as-non-root-user açılıyor). Operatörde ayrıca izinsiz yamaların baştan reddedildiği ve yalnızca bu hedefin namespace'lerinin baseline düzeyinde olduğu görüldü (9 vaka). Rapor artık container'ın hangi kullanıcıyla çalıştığını ve namespace'lerin Pod Security düzeyini de yazıyor. E yaması plandan farklı, nedeni bölüm 10'da. Bilerek bozulan 11 kuralı testler yakaladı. make check, make lint ve make e2e geçti. Not: bir deneme betiğinde kubeconfig verilmediği için kubectl (yalnızca okuyan, --dry-run=client) varsayılan ayarı kullanmaya çalıştı ve hata verdi; ürün kodunda böyle bir yol yok.
-Bir sonraki iş: M3 adım 5 (hedef politikalar için uçtan uca testler, örnek ValidationRun kayıtları ve README). Her adım tek satırlık bir commit ile kapanır.
+2026-12-25	M3 adım 5	Gerçek cluster testlerine Kyverno hedefli çalışmalar eklendi: terminalde C, D, E; operatörde A, B, C, D, E. A ve B hedefsiz olarak da test edilmeye devam ediyor. Hiç cevap vermeyen bir Kyverno ile gerçek cluster denemesi elle yapıldı: INCONCLUSIVE, çıkış kodu 2. make demo artık Kyverno hedefiyle çalışıyor. README ve örnek raporlar güncellendi, README komutları temiz bir kopyada denendi. make check, make lint ve make e2e geçti. M3 kapandı.
+Bir sonraki iş: M4 (AI geri bildirim döngüsü) için ayrıntılı plan; plan onayı gelmeden kod yazılmaz.
 
 7. Ortam bulguları (2026-12-22, salt okunur)
 - Ubuntu 24.04, 16 çekirdek, 30 GB RAM (22 GB kullanılabilir), 24 GB boş disk (%88 dolu). Docker verisi ayrı bir bölümde (/mnt/data, 14 GB boş). Tek node'lu Kind için yeterli; iki disk de izlenmeli.
@@ -238,7 +239,7 @@ Riskler:
 - Deney cluster'ı kalıcı olarak yok olursa finalizer kaydın silinmesini bekletir. Çıkış yolu: CleanedUp koşulundaki mesaj nedeni ve elle kaldırılacak finalizer'ı söyler; operatör kendiliğinden vazgeçmez.
 - Kapsam dışı: Helm paketi, uzak cluster'lar, Kyverno, AI.
 
-10. M3 uygulama planı (onaylandı 2026-12-25, adım 1-4 tamamlandı)
+10. M3 uygulama planı (tamamlandı 2026-12-25)
 Hedef: Güvenlik sorununu bizim yazdığımız tek kontrol yerine Kyverno bulsun. KubeVerdict de yamanın iki şeyi yaptığını kanıtlasın: seçilen Kyverno bulgusu gerçekten kapandı ve yama yeni bir bulgu açmadı. Uygulamanın hâlâ çalıştığı bugünkü gibi ölçülür.
 
 Bugün ve M3 sonrası:
@@ -275,15 +276,15 @@ Adımlar:
 - [x] 2. Kyverno sonucunu okuyup sadeleştiren kod (internal/policy) ve yeni karar kuralları (internal/verify); birim testleri ve gerçek CLI ile testler. make tools artık Kyverno CLI'ı da checksum doğrulayarak indiriyor.
 - [x] 3. Terminal komutuna (--policy) ve ValidationRun'a (spec.targetPolicy) hedef politika seçimi; bulgular status'ta ve raporda; Kyverno CLI operatör image'ında. Şimdilik tek hedef require-ro-rootfs, çünkü izinli yamalar yalnızca onu düzeltebilir. Baseline ile aday farklı politika setiyle değerlendirildiyse karar INCONCLUSIVE.
 - [x] 4. runAsNonRoot vakası: root ile çalışan demo image'ı (demo-root), bu hedefte runAsNonRoot ve runAsUser yamalarına izin, C, D ve E yamaları, make demo-nonroot.
-- [ ] 5. Uçtan uca testler ve README.
+- [x] 5. Uçtan uca testler, C, D ve E için örnek ValidationRun kayıtları, README ve iki örnek rapor.
 
 Kabul ölçütleri:
-- [ ] A ve B yamaları, hedef Kyverno politikası üzerinden yine FAIL ve PASS alır.
-- [ ] C, D ve E yamaları gerçek cluster'da denenir; sonuç beklenenden farklıysa olduğu gibi raporlanır.
-- [ ] Rapor, hedef bulgunun önceki ve sonraki halini, Kyverno sürümünü ve politika dosyalarının SHA-256 özetini içerir.
-- [ ] Kyverno çalışmazsa veya sonuç eksikse karar INCONCLUSIVE olur.
-- [ ] Hedef belirtmeyen eski komutlar ve kayıtlar aynı sonucu verir.
-- [ ] M1 ve M2 testleri geçer.
+- [x] A ve B yamaları, hedef Kyverno politikası üzerinden yine FAIL ve PASS alır.
+- [x] C, D ve E yamaları gerçek cluster'da denenir; sonuç beklenenden farklıysa olduğu gibi raporlanır.
+- [x] Rapor, hedef bulgunun önceki ve sonraki halini, Kyverno sürümünü ve politika dosyalarının SHA-256 özetini içerir.
+- [x] Kyverno çalışmazsa veya sonuç eksikse karar INCONCLUSIVE olur.
+- [x] Hedef belirtmeyen eski komutlar ve kayıtlar aynı sonucu verir.
+- [x] M1 ve M2 testleri geçer.
 
 Riskler:
 - Kyverno CLI açılınca 249 MB, operatör image'ı buna göre büyüdü. Operatörde aynı anda tek Kyverno çalışır ve bellek sınırı 256 MiB. Ölçülen zirve: 12 kayıtla 88 MiB, her biri yaklaşık 900 KB'lık dört Pod ile 175 MiB.

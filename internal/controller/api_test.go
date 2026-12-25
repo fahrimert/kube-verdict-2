@@ -19,6 +19,7 @@ import (
 
 	"github.com/fahrimert/kube-verdict-2/api/v1alpha1"
 	"github.com/fahrimert/kube-verdict-2/internal/candidate"
+	"github.com/fahrimert/kube-verdict-2/internal/policy"
 )
 
 const demo = "../../demo"
@@ -105,17 +106,24 @@ func read(t *testing.T, name string) *v1alpha1.ValidationRun {
 // TestSamplesMatchTheCommandLine stores each sample, reads it back, and expects
 // exactly the workload that the command line builds from the demo files.
 func TestSamplesMatchTheCommandLine(t *testing.T) {
-	baseline, err := candidate.ParseBaseline(readDemo(t, "manifests/baseline.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	service, err := candidate.ParseService(readDemo(t, "manifests/service.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"patch-a.yaml", "patch-b.yaml"} {
+	for _, tt := range []struct{ file, baseline, target string }{
+		{"patch-a.yaml", "baseline.yaml", ""},
+		{"patch-b.yaml", "baseline.yaml", ""},
+		{"patch-c.yaml", "baseline-root.yaml", policy.NonRoot},
+		{"patch-d.yaml", "baseline-root.yaml", policy.NonRoot},
+		{"patch-e.yaml", "baseline-root.yaml", policy.NonRoot},
+	} {
+		file := tt.file
 		t.Run(file, func(t *testing.T) {
-			want, err := candidate.Build(baseline, readDemo(t, "manifests/"+file), "")
+			baseline, err := candidate.ParseBaseline(readDemo(t, "manifests/"+tt.baseline))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := candidate.Build(baseline, readDemo(t, "manifests/"+file), tt.target)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -124,6 +132,9 @@ func TestSamplesMatchTheCommandLine(t *testing.T) {
 				t.Fatal(err)
 			}
 			stored := read(t, name)
+			if stored.Spec.TargetPolicy != tt.target {
+				t.Errorf("target = %q, want %q", stored.Spec.TargetPolicy, tt.target)
+			}
 			if stored.Spec.TimeoutSeconds != 90 {
 				t.Errorf("timeout = %d, want the default of 90", stored.Spec.TimeoutSeconds)
 			}

@@ -14,7 +14,7 @@ DEMO_IMAGE      := kube-verdict-2/demo:dev
 DEMO_ROOT_IMAGE := kube-verdict-2/demo-root:dev
 OPERATOR_IMAGE  := kube-verdict-2/operator:dev
 MANIFESTS       := demo/manifests
-DEMO_FLAGS      := --baseline $(MANIFESTS)/baseline.yaml --service $(MANIFESTS)/service.yaml \
+DEMO_FLAGS      := --policy require-ro-rootfs --baseline $(MANIFESTS)/baseline.yaml --service $(MANIFESTS)/service.yaml \
 	--patch $(MANIFESTS)/patch-a.yaml --patch $(MANIFESTS)/patch-b.yaml
 NONROOT_FLAGS   := --policy require-run-as-nonroot --baseline $(MANIFESTS)/baseline-root.yaml --service $(MANIFESTS)/service.yaml \
 	--patch $(MANIFESTS)/patch-c.yaml --patch $(MANIFESTS)/patch-d.yaml --patch $(MANIFESTS)/patch-e.yaml

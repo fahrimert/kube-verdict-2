@@ -1,0 +1,77 @@
+# Candidate C: only forbids root. The image still wants to run as root, so the
+# container cannot start. This is expected to end in FAIL.
+apiVersion: kube-verdict-2.fahrimert.github.io/v1alpha1
+kind: ValidationRun
+metadata:
+  name: demo-patch-c
+spec:
+  targetPolicy: require-run-as-nonroot
+  patch:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: demo
+              securityContext:
+                runAsNonRoot: true
+  baseline:
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: demo
+      labels:
+        app.kubernetes.io/name: demo
+        app.kubernetes.io/part-of: kube-verdict-2
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          app.kubernetes.io/name: demo
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: demo
+            app.kubernetes.io/part-of: kube-verdict-2
+        spec:
+          automountServiceAccountToken: false
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: demo
+              image: kube-verdict-2/demo-root:dev
+              imagePullPolicy: Never
+              ports:
+                - name: http
+                  containerPort: 8080
+              readinessProbe:
+                httpGet:
+                  path: /healthz
+                  port: http
+                periodSeconds: 2
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+                limits:
+                  memory: 64Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+                readOnlyRootFilesystem: false
+  service:
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: demo
+      labels:
+        app.kubernetes.io/name: demo
+        app.kubernetes.io/part-of: kube-verdict-2
+    spec:
+      selector:
+        app.kubernetes.io/name: demo
+      ports:
+        - name: http
+          port: 80
+          targetPort: http

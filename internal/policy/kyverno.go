@@ -183,13 +183,13 @@ func (k *Kyverno) call(ctx context.Context, input []byte, args ...string) (outpu
 	case errors.As(err, &exit) && exit.ExitCode() == 1:
 		code = 1
 	case err != nil:
-		return nil, 0, fmt.Errorf("kyverno %s: %w %s", args[0], err, stderr.text())
+		return nil, 0, fmt.Errorf("kyverno %s: %w%s", args[0], err, stderr.detail())
 	}
 	if stdout.overflow {
 		return nil, 0, fmt.Errorf("kyverno %s wrote more than %d bytes", args[0], stdout.max)
 	}
 	if len(bytes.TrimSpace(stdout.data)) == 0 {
-		return nil, 0, fmt.Errorf("kyverno %s wrote no output (exit code %d) %s", args[0], code, stderr.text())
+		return nil, 0, fmt.Errorf("kyverno %s wrote no output (exit code %d)%s", args[0], code, stderr.detail())
 	}
 	return stdout.data, code, nil
 }
@@ -208,6 +208,11 @@ func (c *capped) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (c *capped) text() string {
-	return strings.ToValidUTF8(strings.TrimSpace(string(c.data)), "?")
+// detail returns the text as an addition to an error message.
+func (c *capped) detail() string {
+	text := strings.TrimSpace(string(c.data))
+	if text == "" {
+		return ""
+	}
+	return ": " + strings.ToValidUTF8(text, "?")
 }

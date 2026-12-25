@@ -19,6 +19,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/fahrimert/kube-verdict-2/internal/evidence"
+	"github.com/fahrimert/kube-verdict-2/internal/policy"
 	"github.com/fahrimert/kube-verdict-2/internal/verify"
 )
 
@@ -50,7 +51,7 @@ func finish(t *testing.T, err error) int {
 }
 
 // readEvidence returns the evidence of the only run in runsDir.
-func readEvidence(t *testing.T, runsDir string) evidence.Report {
+func readEvidence(t *testing.T, runsDir string, candidates int) evidence.Report {
 	t.Helper()
 	files, err := filepath.Glob(filepath.Join(runsDir, "*", "evidence.json"))
 	if err != nil || len(files) != 1 {
@@ -64,8 +65,8 @@ func readEvidence(t *testing.T, runsDir string) evidence.Report {
 	if err := json.Unmarshal(data, &report); err != nil {
 		t.Fatal(err)
 	}
-	if len(report.Candidates) != 2 {
-		t.Fatalf("got %d candidates, want 2", len(report.Candidates))
+	if len(report.Candidates) != candidates {
+		t.Fatalf("got %d candidates, want %d", len(report.Candidates), candidates)
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(files[0]), "report.md")); err != nil {
 		t.Error(err)
@@ -85,7 +86,7 @@ func TestRunDemo(t *testing.T) {
 		t.Errorf("exit code = %d, want 1", code)
 	}
 
-	report := readEvidence(t, runsDir)
+	report := readEvidence(t, runsDir, 2)
 	a, b := report.Candidates[0], report.Candidates[1]
 	if a.Verdict != verify.Fail || a.Case.Observation.ExitCode != 1 {
 		t.Errorf("patch A = %s (%s), want FAIL because of exit code 1", a.Verdict, a.Reason)
@@ -104,6 +105,67 @@ func TestRunDemo(t *testing.T) {
 		t.Fatalf("cleanup: %v\n%s", err, out)
 	}
 	assertGone(t, report.RunID, runsDir)
+}
+
+// TestRunNonRoot verifies patches C, D and E with the real Kyverno. All three
+// satisfy the target policy, but only D is a good patch.
+func TestRunNonRoot(t *testing.T) {
+	t.Parallel()
+	runsDir := t.TempDir()
+	t.Cleanup(func() { deleteLeftovers(t, runsDir) })
+	args := []string{
+		"run", "--runs-dir", runsDir, "--kind", kindPath,
+		"--policy", policy.NonRoot, "--kyverno", filepath.Join(repoRoot, "bin", "kyverno"),
+		"--baseline", filepath.Join(manifests, "baseline-root.yaml"),
+		"--service", filepath.Join(manifests, "service.yaml"),
+	}
+	for _, patch := range []string{"patch-c.yaml", "patch-d.yaml", "patch-e.yaml"} {
+		args = append(args, "--patch", filepath.Join(manifests, patch))
+	}
+	out, err := exec.Command(cliPath, args...).CombinedOutput()
+	t.Logf("%s", out)
+	if code := finish(t, err); code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	report := readEvidence(t, runsDir, 3)
+	checkNonRoot(t, report.Baseline, report.Candidates)
+	assertGone(t, report.RunID, runsDir)
+}
+
+// checkNonRoot checks the evidence about patches C, D and E, in that order.
+func checkNonRoot(t *testing.T, baseline *verify.CaseResult, candidates []verify.CandidateResult) {
+	t.Helper()
+	const root, nobody = 0, 65532
+	if baseline.Observation.Security != verify.Failed || baseline.Details.Pod.UserIDs["demo"] != root {
+		t.Errorf("baseline = %+v as users %v, want a violated target and root", baseline.Observation, baseline.Details.Pod.UserIDs)
+	}
+	tests := []struct {
+		name    string
+		verdict verify.Verdict
+		reason  string
+		runs    bool
+	}{
+		{"C", verify.Fail, "not allowed to start: container has runAsNonRoot and image will run as root", false},
+		{"D", verify.Pass, "every check", true},
+		{"E", verify.Fail, "new finding: require-run-as-non-root-user", true},
+	}
+	for i, tt := range tests {
+		got := candidates[i]
+		if got.Verdict != tt.verdict || !strings.Contains(got.Reason, tt.reason) {
+			t.Errorf("patch %s = %s (%s), want %s with %q", tt.name, got.Verdict, got.Reason, tt.verdict, tt.reason)
+		}
+		if got.Case == nil || got.Case.Observation.Security != verify.Passed || got.Case.PolicySet == "" || got.Case.PolicySet != baseline.PolicySet {
+			t.Errorf("patch %s: case = %+v, want the target to pass by the baseline's policies", tt.name, got.Case)
+			continue
+		}
+		user, ran := got.Case.Details.Pod.UserIDs["demo"]
+		if ran != tt.runs || ran && user != nobody {
+			t.Errorf("patch %s: users = %v, want it to run as %d: %t", tt.name, got.Case.Details.Pod.UserIDs, nobody, tt.runs)
+		}
+		if works := got.Case.Observation.Smoke == verify.Passed; works != tt.runs {
+			t.Errorf("patch %s: the application works = %t, want %t", tt.name, works, tt.runs)
+		}
+	}
 }
 
 // checkEgress connects from candidate B's network to the baseline Pod. The
@@ -176,7 +238,7 @@ func TestRunWithMissingImage(t *testing.T) {
 	if code := finish(t, err); code != 2 {
 		t.Errorf("exit code = %d, want 2", code)
 	}
-	report := readEvidence(t, runsDir)
+	report := readEvidence(t, runsDir, 2)
 	assertInconclusive(t, report, "does-not-exist")
 	assertGone(t, report.RunID, runsDir)
 }
@@ -210,7 +272,7 @@ func TestInterruptedRun(t *testing.T) {
 	if !interrupted {
 		t.Fatal("the run ended before it could be interrupted")
 	}
-	report := readEvidence(t, runsDir)
+	report := readEvidence(t, runsDir, 2)
 	assertInconclusive(t, report, "interrupted")
 	assertGone(t, report.RunID, runsDir)
 }

@@ -24,7 +24,8 @@ import (
 )
 
 const (
-	demoImage = "kube-verdict-2/demo:dev"
+	demoImage     = "kube-verdict-2/demo:dev"
+	demoRootImage = "kube-verdict-2/demo-root:dev"
 	// killedRunEnv makes the test binary act as a runner that will be killed.
 	killedRunEnv = "KUBE_VERDICT_2_KILLED_RUN"
 	runsDirEnv   = "KUBE_VERDICT_2_RUNS_DIR"

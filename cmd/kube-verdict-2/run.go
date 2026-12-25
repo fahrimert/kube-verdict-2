@@ -247,7 +247,7 @@ func printSummary(stdout io.Writer, report *evidence.Report, reportPath string) 
 	if report.TargetPolicy != "" && report.Baseline != nil {
 		_, _ = fmt.Fprintf(stdout, "\npolicy %s:\n", report.TargetPolicy)
 		for _, c := range report.Cases() {
-			_, _ = fmt.Fprintf(stdout, "  %-10s %s\n", c.PolicyResult(report.TargetPolicy), c.Name)
+			_, _ = fmt.Fprintf(stdout, "  %-11s %s\n", c.PolicyResult(report.TargetPolicy), c.Name)
 		}
 	}
 	if reportPath != "" {

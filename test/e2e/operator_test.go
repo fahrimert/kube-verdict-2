@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -30,6 +31,7 @@ import (
 	"github.com/fahrimert/kube-verdict-2/api/v1alpha1"
 	"github.com/fahrimert/kube-verdict-2/internal/controller"
 	"github.com/fahrimert/kube-verdict-2/internal/evidence"
+	"github.com/fahrimert/kube-verdict-2/internal/policy"
 	"github.com/fahrimert/kube-verdict-2/internal/verify"
 )
 
@@ -75,7 +77,7 @@ func install(t *testing.T) installation {
 			assertGone(t, i.name+"-"+role, i.runsDir)
 		}
 	})
-	for _, command := range []*exec.Cmd{i.command("install"), i.command("load-image", demoImage)} {
+	for _, command := range []*exec.Cmd{i.command("install"), i.command("load-image", demoImage), i.command("load-image", demoRootImage)} {
 		if out, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
@@ -222,6 +224,7 @@ func TestOperator(t *testing.T) {
 	// different users would.
 	t.Run("together", func(t *testing.T) {
 		t.Run("samples", i.testSamples)
+		t.Run("target policy", i.testTargetPolicy)
 		t.Run("missing image", i.testMissingImage)
 		t.Run("deleted run", i.testDeletedRun)
 	})
@@ -246,6 +249,14 @@ func (i installation) testSamples(t *testing.T) {
 	b := i.waitForPhase(t, "demo-patch-b", v1alpha1.PhaseCompleted)
 	wantVerdict(t, a, verify.Fail, "exited with code 1")
 	wantVerdict(t, b, verify.Pass, "every check")
+	var baseline *verify.CaseResult
+	var candidates []verify.CandidateResult
+	for _, name := range []string{"demo-patch-c", "demo-patch-d", "demo-patch-e"} {
+		report := i.report(t, i.waitForPhase(t, name, v1alpha1.PhaseCompleted))
+		baseline, candidates = report.Baseline, append(candidates, report.Candidates...)
+		i.waitForCleanup(t, name)
+	}
+	checkNonRoot(t, baseline, candidates)
 
 	list := kubectl("get", "validationruns", a.Name, b.Name)
 	t.Logf("\n%s", list)
@@ -272,6 +283,34 @@ func (i installation) testSamples(t *testing.T) {
 	}
 	i.waitForCleanup(t, a.Name)
 	i.waitForCleanup(t, b.Name)
+}
+
+// testTargetPolicy tries patches A and B again, this time with Kyverno. The
+// samples cover the same patches without it.
+func (i installation) testTargetPolicy(t *testing.T) {
+	t.Parallel()
+	i.start(t, "target-b", func(spec *v1alpha1.ValidationRunSpec) { spec.TargetPolicy = policy.ReadOnlyRoot })
+	i.start(t, "target-a", func(spec *v1alpha1.ValidationRunSpec) {
+		spec.TargetPolicy = policy.ReadOnlyRoot
+		spec.Patch.Raw = []byte(`{"spec":{"template":{"spec":{"containers":[{"name":"demo","securityContext":{"readOnlyRootFilesystem":true}}]}}}}`)
+	})
+	a := i.waitForPhase(t, "target-a", v1alpha1.PhaseCompleted)
+	b := i.waitForPhase(t, "target-b", v1alpha1.PhaseCompleted)
+	wantVerdict(t, a, verify.Fail, "exited with code 1")
+	wantVerdict(t, b, verify.Pass, "every check")
+	for _, run := range []*v1alpha1.ValidationRun{a, b} {
+		before, after := run.Status.Baseline, run.Status.Candidate
+		if !slices.Equal(before.Violations, []string{policy.ReadOnlyRoot}) || len(after.Violations) > 0 {
+			t.Errorf("%s: violations = %v before and %v after the patch", run.Name, before.Violations, after.Violations)
+		}
+		if !strings.Contains(after.PolicySet, "Kyverno "+policy.KyvernoVersion) || before.PolicySet != after.PolicySet {
+			t.Errorf("%s: judged by %q and %q", run.Name, before.PolicySet, after.PolicySet)
+		}
+		if found := i.report(t, run).Baseline.Details.Violations; len(found) != 1 || found[0].Message == "" {
+			t.Errorf("%s: the report explains the finding with %+v", run.Name, found)
+		}
+		i.waitForCleanup(t, run.Name)
+	}
 }
 
 func (i installation) testMissingImage(t *testing.T) {
