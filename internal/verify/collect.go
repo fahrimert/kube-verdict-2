@@ -18,6 +18,12 @@ const (
 	maxLogBytes     = 4096
 	maxEvents       = 10
 	maxMessageBytes = 400
+
+	logAttempts = 6
+	logPause    = 500 * time.Millisecond
+	// The kubelet sends this in place of a log, without an error, when it has
+	// just removed the container. That happens while a container keeps crashing.
+	logGone = "unable to retrieve container logs for "
 )
 
 // Details explains an observation to a human reader. It never influences a
@@ -87,19 +93,39 @@ func (e Experiment) collect(ctx context.Context, result *CaseResult) {
 	}
 }
 
-// containerLog prefers the output of a crashed container over the output of
-// the one that replaced it.
+// containerLog returns the end of a container's output, or "" if there is none.
 func (e Experiment) containerLog(ctx context.Context, pod *corev1.Pod, status corev1.ContainerStatus) string {
+	for range logAttempts {
+		text, gone := e.tryContainerLog(ctx, pod, status)
+		if !gone {
+			return text
+		}
+		select {
+		case <-ctx.Done():
+			return ""
+		case <-time.After(logPause):
+		}
+	}
+	return ""
+}
+
+// tryContainerLog prefers the output of a crashed container over the output of
+// the one that replaced it. It reports gone if a container was removed before
+// its log could be read. The next crash leaves a new one.
+func (e Experiment) tryContainerLog(ctx context.Context, pod *corev1.Pod, status corev1.ContainerStatus) (text string, gone bool) {
 	lines, bytes := int64(maxLogLines), int64(maxLogBytes)
 	for _, previous := range []bool{status.LastTerminationState.Terminated != nil, false} {
 		data, err := e.Client.CoreV1().Pods(pod.Namespace).GetLogs(pod.Name, &corev1.PodLogOptions{
 			Container: status.Name, Previous: previous, TailLines: &lines, LimitBytes: &bytes,
 		}).DoRaw(ctx)
-		if text := strings.TrimSpace(string(data)); err == nil && text != "" {
-			return redact(strings.ToValidUTF8(text, "?"))
+		text := strings.TrimSpace(string(data))
+		if strings.HasPrefix(text, logGone) {
+			gone = true
+		} else if err == nil && text != "" {
+			return redact(strings.ToValidUTF8(text, "?")), false
 		}
 	}
-	return ""
+	return "", gone
 }
 
 var secretPattern = regexp.MustCompile(`(?i)([\w-]*(?:password|passwd|secret|token|api[-_]?key|authorization)[\w-]*["']?\s*[:=]\s*)(?:(?:bearer|basic)\s+)?("[^"]*"|'[^']*'|[^\s,;}]+)`)

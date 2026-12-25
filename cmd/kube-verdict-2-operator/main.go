@@ -26,8 +26,12 @@ import (
 
 const (
 	pollInterval = time.Second
-	// requestTimeout keeps an unreachable cluster from blocking a run.
+	// requestTimeout keeps an unreachable test cluster from blocking a run. The
+	// other cluster has none, because it would also end every watch.
 	requestTimeout = 10 * time.Second
+	// The default of 5 requests per second makes runs wait for each other as
+	// soon as there are a few of them.
+	requestsPerSecond, requestBurst = 50, 100
 )
 
 func main() {
@@ -66,6 +70,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	sandboxConfig.Timeout = requestTimeout
 	sandboxClient, err := kubernetes.NewForConfig(sandboxConfig)
 	if err != nil {
 		return fmt.Errorf("create client for the test cluster: %w", err)
@@ -98,7 +103,10 @@ func controlConfig(path string) (*rest.Config, error) {
 	if errors.Is(err, rest.ErrNotInCluster) {
 		return nil, errors.New("not running in a Pod, so --kubeconfig is required")
 	}
-	return config, err
+	if err != nil {
+		return nil, fmt.Errorf("read the Pod's service account: %w", err)
+	}
+	return withLimits(config), nil
 }
 
 // loadKubeconfig refuses a file with several contexts instead of guessing which
@@ -115,6 +123,10 @@ func loadKubeconfig(path string) (*rest.Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read kubeconfig %s: %w", path, err)
 	}
-	config.Timeout = requestTimeout
-	return config, nil
+	return withLimits(config), nil
+}
+
+func withLimits(config *rest.Config) *rest.Config {
+	config.QPS, config.Burst = requestsPerSecond, requestBurst
+	return config
 }
