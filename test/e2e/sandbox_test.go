@@ -17,6 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-logr/logr"
+	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
+
 	"github.com/fahrimert/kube-verdict-2/internal/sandbox"
 )
 
@@ -54,6 +57,8 @@ func TestMain(m *testing.M) {
 		log.Fatalf("the runner was not killed in time: %v", err)
 	}
 
+	// Without this, the library prints a stack trace about its unused log.
+	ctrllog.SetLogger(logr.Discard())
 	dir := must(os.MkdirTemp("", "kube-verdict-2-e2e-"))
 	calls := filepath.Join(dir, "calls")
 	wrapper := fmt.Sprintf("#!/bin/sh\necho \"$*\" >> %q\nexec %q \"$@\"\n", calls, kindPath)
@@ -64,12 +69,14 @@ func TestMain(m *testing.M) {
 
 	before := userKubeconfig()
 	code := m.Run()
-	problems := foreignCalls(string(must(os.ReadFile(calls))))
+	recorded := string(must(os.ReadFile(calls)))
+	problems := foreignCalls(recorded)
 	if userKubeconfig() != before {
 		problems = append(problems, "the user's kubeconfig changed")
 	}
 	for _, cluster := range strings.Fields(string(must(exec.Command(kindPath, "get", "clusters").Output()))) {
-		if strings.HasPrefix(cluster, "kube-verdict-2-") {
+		// The user may have an installation of their own.
+		if strings.Contains(recorded, "create cluster --name "+cluster+" ") {
 			problems = append(problems, "cluster left behind: "+cluster)
 		}
 	}
@@ -89,10 +96,11 @@ func userKubeconfig() [sha256.Size]byte {
 	return sha256.Sum256(data)
 }
 
-var ownCall = regexp.MustCompile(`^(create|delete) cluster --name kube-verdict-2-[0-9a-f-]+ .*--kubeconfig \S+/kubeconfig\b`)
+var ownCall = regexp.MustCompile(`^(create|delete) cluster --name kube-verdict-2-` +
+	`([0-9]{8}-[0-9]{6}-[0-9a-f]{6}|e2e[0-9a-f]{6}-(control|sandbox)) .*--kubeconfig \S+/kubeconfig\b`)
 
-// foreignCalls returns the changing Kind commands that do not name one of our
-// clusters and a run's own kubeconfig. No changing command at all is a problem
+// foreignCalls returns the changing Kind commands that do not name a cluster of
+// these tests and a kubeconfig of its own. No changing command at all is a problem
 // too, because then nothing was recorded.
 func foreignCalls(calls string) []string {
 	var foreign []string
@@ -121,6 +129,8 @@ func TestForeignCalls(t *testing.T) {
 		want        int
 	}{
 		{"own cluster", "version --quiet\nget clusters\n" + own, 0},
+		{"test installation", "create cluster --name kube-verdict-2-e2eabc123-control --kubeconfig /tmp/runs/x/kubeconfig\n", 0},
+		{"the user's own installation", own + "delete cluster --name kube-verdict-2-local-control --kubeconfig /tmp/runs/x/kubeconfig\n", 1},
 		{"someone else's cluster", own + "delete cluster --name k8s-lab --kubeconfig /tmp/runs/x/kubeconfig\n", 1},
 		{"no kubeconfig given", own + "delete cluster --name kube-verdict-2-20261222-120000-abc123\n", 1},
 		{"all clusters", own + "delete clusters --all\n", 1},

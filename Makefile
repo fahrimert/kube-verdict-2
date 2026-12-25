@@ -11,7 +11,7 @@ MANIFESTS    := demo/manifests
 DEMO_FLAGS   := --baseline $(MANIFESTS)/baseline.yaml --service $(MANIFESTS)/service.yaml \
 	--patch $(MANIFESTS)/patch-a.yaml --patch $(MANIFESTS)/patch-b.yaml
 
-.PHONY: tools generate build check lint e2e demo-image demo operator-image install uninstall
+.PHONY: tools generate build check lint e2e e2e-cli e2e-operator demo-image demo operator-image install uninstall
 
 tools: ## Install pinned tools into ./bin
 	GOBIN="$(CURDIR)/bin" go install sigs.k8s.io/kind@$(KIND_VERSION)
@@ -37,8 +37,14 @@ check: generate ## Formatting, vet, unit tests and tests against a local API ser
 lint: ## Static analysis
 	bin/golangci-lint run --build-tags e2e,envtest ./...
 
-e2e: build demo-image ## Test against real Kind clusters, at most two at a time
-	go test -tags e2e -count=1 -parallel 2 -timeout 8m -v ./test/e2e
+e2e: build demo-image operator-image ## Test against real Kind clusters, at most three at a time
+	$(MAKE) --jobs=2 --output-sync=target --keep-going e2e-cli e2e-operator
+
+e2e-cli: # part of e2e
+	go test -tags e2e -count=1 -parallel 1 -timeout 8m -v -skip '^TestOperator$$' ./test/e2e
+
+e2e-operator: # part of e2e
+	go test -tags e2e -count=1 -timeout 8m -v -run '^TestOperator$$' ./test/e2e
 
 demo-image: ## Build the demo image
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags=-s -o bin/demo-image/demo ./demo/app

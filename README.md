@@ -105,7 +105,13 @@ demo-patch-a   Completed   FAIL      the application exited with code 1; the bas
 demo-patch-b   Completed   PASS      the finding is fixed and the application passed every check that ran
 ```
 
-`kubectl describe validationrun demo-patch-a` shows the single checks and the name of the ConfigMap with the full report. The [samples](demo/validationruns) show how to write your own. Load your image with `bin/kube-verdict-2 load-image IMAGE` first.
+`kubectl describe validationrun demo-patch-a` shows the single checks and the name of the ConfigMap with the full report. To read it:
+
+```bash
+kubectl get configmap NAME -o jsonpath='{.data.report\.md}'
+```
+
+The [samples](demo/validationruns) show how to write your own. Load your image with `bin/kube-verdict-2 load-image IMAGE` first.
 
 `make uninstall` deletes both clusters.
 
@@ -123,7 +129,7 @@ demo-patch-b   Completed   PASS      the finding is fixed and the application pa
 ```bash
 make check   # formatting, vet, unit tests and API tests with the race detector
 make lint    # static analysis
-make e2e     # tests against real Kind clusters, about 90 seconds
+make e2e     # tests against real Kind clusters, about three minutes
 ```
 
 | Path | Purpose |
