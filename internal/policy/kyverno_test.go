@@ -1,11 +1,14 @@
 package policy
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,10 +32,15 @@ func fakeKyverno(t *testing.T, apply string) *Kyverno {
 	if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	k, err := NewKyverno(t.Context(), binary, filepath.Join(dir, "policies"))
+	k, err := NewKyverno(t.Context(), binary)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := k.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	return k
 }
 
@@ -162,23 +170,85 @@ func TestCLILearnsNothingAboutUs(t *testing.T) {
 }
 
 func TestNewKyvernoRefusesBadSetup(t *testing.T) {
-	existing := t.TempDir()
-	script := filepath.Join(t.TempDir(), "kyverno")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"Version: $VERSION\"\n"), 0o700); err != nil {
+	good, dir := fakeKyverno(t, "").binary, t.TempDir()
+	old := filepath.Join(dir, "old")
+	if err := os.WriteFile(old, []byte("#!/bin/sh\necho 'Version: v1.19.0'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	good := fakeKyverno(t, "").binary
-	tests := []struct{ name, binary, dir, want string }{
-		{"no CLI", filepath.Join(existing, "missing"), filepath.Join(existing, "a"), "no such file"},
-		{"another version", script, filepath.Join(existing, "b"), "is required"},
-		{"directory in use", good, existing, "file exists"},
+	tests := []struct{ name, binary, temp, want string }{
+		{"no CLI", filepath.Join(dir, "missing"), dir, "no such file"},
+		{"another version", old, dir, "is required"},
+		{"nowhere to write", good, filepath.Join(dir, "missing"), "policy directory"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if k, err := NewKyverno(t.Context(), tt.binary, tt.dir); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Setenv("TMPDIR", tt.temp)
+			if k, err := NewKyverno(t.Context(), tt.binary); err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("got %v, %v; want an error with %q", k, err, tt.want)
 			}
 		})
+	}
+}
+
+func TestCloseDeletesThePolicies(t *testing.T) {
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
+	k := fakeKyverno(t, "")
+	if files, err := os.ReadDir(k.dir); err != nil || len(files) != len(k.policies) {
+		t.Fatalf("found %d files, %v; want %d policies", len(files), err, len(k.policies))
+	}
+	if err := k.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(temp); err != nil || len(left) > 0 {
+		t.Errorf("left behind: %v, %v", left, err)
+	}
+}
+
+// TestOneEvaluationAtATime starts several at once. The fake CLI fails if another
+// one is still running.
+func TestOneEvaluationAtATime(t *testing.T) {
+	r := goodReport(fakeKyverno(t, ""))
+	lock := filepath.Join(t.TempDir(), "lock")
+	k := fakeKyverno(t, fmt.Sprintf("mkdir '%[1]s' || exit 3; sleep 0.05; rmdir '%[1]s'; %[2]s", lock, answer(t, r, 0)))
+	var group sync.WaitGroup
+	for range 4 {
+		group.Go(func() {
+			if _, err := k.Evaluate(t.Context(), testPod()); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	group.Wait()
+
+	k.turn <- struct{}{} // somebody else never finishes
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := k.Evaluate(ctx, testPod()); err == nil || !strings.Contains(err.Error(), "wait for another evaluation") {
+		t.Errorf("error = %v, want the wait to end with its context", err)
+	}
+}
+
+func TestTargets(t *testing.T) {
+	k := fakeKyverno(t, "")
+	for _, name := range targets {
+		if !slices.Contains(k.policies, name) || CheckTarget(name) != nil {
+			t.Errorf("target %s is not a usable policy", name)
+		}
+	}
+	for _, name := range []string{"", "disallow-host-path", "Require-RO-Rootfs"} {
+		if err := CheckTarget(name); err == nil {
+			t.Errorf("target %q was accepted", name)
+		}
+	}
+}
+
+// TestSet pins the exact policies. A different checksum means that a file was
+// changed, which must only happen together with the commit in the README.
+func TestSet(t *testing.T) {
+	const want = "Kyverno v1.20.0 with 20 policies, SHA-256 7fb9dcf3300a8f20021a1d805ea26c5904f79342023d14c86982ec105353b732"
+	if got := fakeKyverno(t, "").Set(); got != want {
+		t.Errorf("set = %q, want %q", got, want)
 	}
 }
 

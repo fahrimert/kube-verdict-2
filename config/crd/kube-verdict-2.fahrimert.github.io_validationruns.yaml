@@ -21,6 +21,10 @@ spec:
     - jsonPath: .status.verdict
       name: Verdict
       type: string
+    - jsonPath: .spec.targetPolicy
+      name: Target
+      priority: 1
+      type: string
     - jsonPath: .status.reason
       name: Reason
       type: string
@@ -76,6 +80,14 @@ spec:
                 x-kubernetes-validations:
                 - message: service must be a v1 Service
                   rule: self.apiVersion == 'v1' && self.kind == 'Service'
+              targetPolicy:
+                description: |-
+                  TargetPolicy is the Kyverno policy that the patch is meant to satisfy. The
+                  patch must also not violate any other built-in policy that the baseline
+                  passes. Without a target, only readOnlyRootFilesystem is checked.
+                enum:
+                - require-ro-rootfs
+                type: string
               timeoutSeconds:
                 default: 90
                 description: |-
@@ -131,6 +143,9 @@ spec:
                   pod:
                     description: Pod is the name of the observed Pod.
                     type: string
+                  policySet:
+                    description: PolicySet names the policies that were evaluated.
+                    type: string
                   ready:
                     description: Ready tells whether the Pod became ready.
                     enum:
@@ -143,8 +158,9 @@ spec:
                     format: date-time
                     type: string
                   security:
-                    description: Security tells whether the live Pod passes the security
-                      check.
+                    description: |-
+                      Security tells whether the live Pod passes the target policy, or the
+                      readOnlyRootFilesystem check if there is none.
                     enum:
                     - passed
                     - failed
@@ -163,6 +179,12 @@ spec:
                       workload.
                     format: date-time
                     type: string
+                  violations:
+                    description: Violations names every policy that the live Pod violates.
+                    items:
+                      type: string
+                    type: array
+                    x-kubernetes-list-type: set
                 required:
                 - namespace
                 - startedAt
@@ -202,6 +224,9 @@ spec:
                   pod:
                     description: Pod is the name of the observed Pod.
                     type: string
+                  policySet:
+                    description: PolicySet names the policies that were evaluated.
+                    type: string
                   ready:
                     description: Ready tells whether the Pod became ready.
                     enum:
@@ -214,8 +239,9 @@ spec:
                     format: date-time
                     type: string
                   security:
-                    description: Security tells whether the live Pod passes the security
-                      check.
+                    description: |-
+                      Security tells whether the live Pod passes the target policy, or the
+                      readOnlyRootFilesystem check if there is none.
                     enum:
                     - passed
                     - failed
@@ -234,6 +260,12 @@ spec:
                       workload.
                     format: date-time
                     type: string
+                  violations:
+                    description: Violations names every policy that the live Pod violates.
+                    items:
+                      type: string
+                    type: array
+                    x-kubernetes-list-type: set
                 required:
                 - namespace
                 - startedAt

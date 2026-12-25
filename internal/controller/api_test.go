@@ -153,6 +153,7 @@ func TestAPIRejectsInvalidRuns(t *testing.T) {
 		{"ingress-as-service", "service must be a v1 Service", func(s *v1alpha1.ValidationRunSpec) {
 			s.Service.Raw = []byte(`{"apiVersion":"networking.k8s.io/v1","kind":"Ingress","metadata":{"name":"x"}}`)
 		}},
+		{"unknown-policy", "spec.targetPolicy", func(s *v1alpha1.ValidationRunSpec) { s.TargetPolicy = "mine" }},
 		{"timeout-too-short", "timeoutSeconds", func(s *v1alpha1.ValidationRunSpec) { s.TimeoutSeconds = 1 }},
 		{"timeout-too-long", "timeoutSeconds", func(s *v1alpha1.ValidationRunSpec) { s.TimeoutSeconds = 3600 }},
 	}
@@ -195,6 +196,7 @@ func TestSpecCannotChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	changes := map[string]func(*v1alpha1.ValidationRun){
+		"target":  func(r *v1alpha1.ValidationRun) { r.Spec.TargetPolicy = "require-ro-rootfs" },
 		"timeout": func(r *v1alpha1.ValidationRun) { r.Spec.TimeoutSeconds = 60 },
 		"patch":   func(r *v1alpha1.ValidationRun) { r.Spec.Patch = sample(t, "patch-b.yaml", name).Spec.Patch },
 		// The schema does not know this field, so the rule has to compare

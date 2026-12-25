@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -30,14 +31,22 @@ type Experiment struct {
 	// empty, the built-in check for readOnlyRootFilesystem is the target and no
 	// policy is evaluated.
 	Target string
-	// Policies evaluates every policy for a live Pod. It is needed with Target.
-	Policies func(ctx context.Context, pod *corev1.Pod) ([]policy.Finding, error)
+	// Policies is needed with Target.
+	Policies Policies
 	// CaseTimeout limits one case, from creating it to the smoke test.
 	CaseTimeout time.Duration
 	// PollInterval is the pause between two looks at the Pod.
 	PollInterval time.Duration
 	// Log receives short progress messages.
 	Log io.Writer
+}
+
+// Policies judges live Pods.
+type Policies struct {
+	// Set names the tool and the policies that Evaluate uses.
+	Set string
+	// Evaluate returns one finding for every policy.
+	Evaluate func(ctx context.Context, pod *corev1.Pod) ([]policy.Finding, error)
 }
 
 // Candidate is a patched workload to compare with the baseline.
@@ -60,10 +69,24 @@ type CaseResult struct {
 	Namespace string    `json:"namespace"`
 	StartedAt time.Time `json:"startedAt"`
 	// ReadyAt is when the Pod was first seen ready.
-	ReadyAt     time.Time   `json:"readyAt,omitzero"`
-	FinishedAt  time.Time   `json:"finishedAt,omitzero"`
+	ReadyAt    time.Time `json:"readyAt,omitzero"`
+	FinishedAt time.Time `json:"finishedAt,omitzero"`
+	// PolicySet names the policies behind the observation. It is empty as long
+	// as none were evaluated.
+	PolicySet   string      `json:"policySet,omitempty"`
 	Observation Observation `json:"observation"`
 	Details     Details     `json:"details"`
+}
+
+// PolicyResult describes for people what a policy said about the case.
+func (r CaseResult) PolicyResult(name string) string {
+	switch {
+	case r.PolicySet == "":
+		return "not checked"
+	case slices.Contains(r.Observation.Violations, name):
+		return "violated"
+	}
+	return "passed"
 }
 
 // CandidateResult is a candidate's verdict with the evidence for it. Case is
@@ -101,6 +124,10 @@ func (e Experiment) Run(ctx context.Context, baseline *appsv1.Deployment, candid
 func Judge(baseline, candidate CaseResult) CandidateResult {
 	if !sameImages(baseline.Details.Pod, candidate.Details.Pod) {
 		candidate.Observation.InfraError = "the candidate ran a different image than the baseline"
+	}
+	// This happens if the operator is updated between the two.
+	if candidate.PolicySet != "" && candidate.PolicySet != baseline.PolicySet {
+		candidate.Observation.InfraError = "the candidate was judged by other policies than the baseline"
 	}
 	return CandidateResult{
 		Name:     candidate.Name,

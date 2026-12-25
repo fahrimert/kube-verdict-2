@@ -27,6 +27,13 @@ type ValidationRunSpec struct {
 	// +kubebuilder:pruning:PreserveUnknownFields
 	Patch runtime.RawExtension `json:"patch"`
 
+	// TargetPolicy is the Kyverno policy that the patch is meant to satisfy. The
+	// patch must also not violate any other built-in policy that the baseline
+	// passes. Without a target, only readOnlyRootFilesystem is checked.
+	// +optional
+	// +kubebuilder:validation:Enum=require-ro-rootfs
+	TargetPolicy string `json:"targetPolicy,omitempty"`
+
 	// TimeoutSeconds limits the baseline and the patched workload, each on its
 	// own.
 	// +optional
@@ -87,9 +94,17 @@ type CaseStatus struct {
 	// Applied tells whether the live Pod has the intended configuration.
 	// +optional
 	Applied CheckResult `json:"applied,omitempty"`
-	// Security tells whether the live Pod passes the security check.
+	// Security tells whether the live Pod passes the target policy, or the
+	// readOnlyRootFilesystem check if there is none.
 	// +optional
 	Security CheckResult `json:"security,omitempty"`
+	// Violations names every policy that the live Pod violates.
+	// +optional
+	// +listType=set
+	Violations []string `json:"violations,omitempty"`
+	// PolicySet names the policies that were evaluated.
+	// +optional
+	PolicySet string `json:"policySet,omitempty"`
 	// Ready tells whether the Pod became ready.
 	// +optional
 	Ready CheckResult `json:"ready,omitempty"`
@@ -166,6 +181,7 @@ type ValidationRunStatus struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name="Verdict",type=string,JSONPath=`.status.verdict`
+// +kubebuilder:printcolumn:name="Target",type=string,priority=1,JSONPath=`.spec.targetPolicy`
 // +kubebuilder:printcolumn:name="Reason",type=string,JSONPath=`.status.reason`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:validation:XValidation:rule="size(self.metadata.name) <= 63",message="name must be no more than 63 characters"

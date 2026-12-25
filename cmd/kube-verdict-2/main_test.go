@@ -60,12 +60,15 @@ func TestRunChecksFilesBeforeCreatingACluster(t *testing.T) {
 	tests := []struct {
 		name    string
 		patches []string
+		extra   []string
 		want    string
 	}{
-		{"patch that is not allowed", []string{good, denied}, "not allowed: spec.template.spec.hostNetwork"},
-		{"missing patch file", []string{filepath.Join(dir, "missing.yaml")}, "read patch"},
-		{"same patch twice", []string{good, good}, "two patches are named"},
-		{"good patch gets as far as Kind", []string{good}, "run kind"},
+		{"patch that is not allowed", []string{good, denied}, nil, "not allowed: spec.template.spec.hostNetwork"},
+		{"missing patch file", []string{filepath.Join(dir, "missing.yaml")}, nil, "read patch"},
+		{"same patch twice", []string{good, good}, nil, "two patches are named"},
+		{"unknown policy", []string{good}, []string{"--policy", "mine"}, "choose one of: require-ro-rootfs"},
+		{"policy without Kyverno", []string{good}, []string{"--policy", "require-ro-rootfs"}, "check the Kyverno version"},
+		{"good patch gets as far as Kind", []string{good}, nil, "run kind"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -74,6 +77,7 @@ func TestRunChecksFilesBeforeCreatingACluster(t *testing.T) {
 			for _, patch := range tt.patches {
 				args = append(args, "--patch", patch)
 			}
+			args = append(args, tt.extra...)
 			var output strings.Builder
 			if code := run(t.Context(), args, &output, &output); code != exitError {
 				t.Errorf("exit code = %d, want %d", code, exitError)

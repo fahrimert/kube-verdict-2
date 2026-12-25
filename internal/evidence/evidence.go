@@ -35,6 +35,9 @@ type Report struct {
 	FinishedAt    time.Time   `json:"finishedAt"`
 	Environment   Environment `json:"environment"`
 	Inputs        []Input     `json:"inputs"`
+	// TargetPolicy is the Kyverno policy that the candidates are meant to
+	// satisfy. It is empty if the built-in check was used.
+	TargetPolicy string `json:"targetPolicy,omitempty"`
 	// Error is a problem that kept the experiment from running.
 	Error      string                   `json:"error,omitempty"`
 	Baseline   *verify.CaseResult       `json:"baseline,omitempty"`
@@ -117,13 +120,20 @@ func (r *Report) Markdown() string {
 	}
 
 	line("## Checks\n")
-	line("| Case | Patch applied | Security setting | Ready | Exit code | Smoke test |\n|---|---|---|---|---|---|")
-	cases := r.cases()
+	security := "Security setting"
+	if r.TargetPolicy != "" {
+		security = "Target policy"
+	}
+	line("| Case | Patch applied | %s | Ready | Exit code | Smoke test |\n|---|---|---|---|---|---|", security)
+	cases := r.Cases()
 	for _, c := range cases {
 		o := c.Observation
 		line("| %s | %s | %s | %s | %d | %s |", cell(c.Name), text(o.Applied), text(o.Security), text(o.Ready), o.ExitCode, text(o.Smoke))
 	}
 	line("\nThe baseline is expected to fail the security check: that is the finding to fix.")
+	if r.TargetPolicy != "" {
+		r.policies(line)
+	}
 
 	for _, c := range cases {
 		line("\n## Case: %s\n", c.Name)
@@ -140,6 +150,9 @@ func (r *Report) Markdown() string {
 		}
 		if len(c.Details.WritableRootContainers) > 0 {
 			line("- Containers with a writable root filesystem: %s", strings.Join(c.Details.WritableRootContainers, ", "))
+		}
+		for _, violation := range c.Details.Violations {
+			line("- Violates `%s`: %s", violation.Policy, cell(violation.Message))
 		}
 		if len(c.Details.MissingFields) > 0 {
 			line("- Fields missing on the live Pod: %s", strings.Join(c.Details.MissingFields, ", "))
@@ -171,7 +184,41 @@ func (r *Report) Markdown() string {
 	return b.String()
 }
 
-func (r *Report) cases() []verify.CaseResult {
+// policies compares what the policies said about each case.
+func (r *Report) policies(line func(string, ...any)) {
+	cases := r.Cases()
+	var violated, sets []string
+	for _, c := range cases {
+		violated = append(violated, c.Observation.Violations...)
+		if c.PolicySet != "" && !slices.Contains(sets, c.PolicySet) {
+			sets = append(sets, c.PolicySet)
+		}
+	}
+	slices.Sort(violated)
+	others := slices.DeleteFunc(slices.Compact(violated), func(name string) bool { return name == r.TargetPolicy })
+
+	line("\n## Policies\n")
+	line("- Target: `%s`", r.TargetPolicy)
+	for _, set := range sets {
+		line("- Evaluated: %s", cell(set))
+	}
+	header, rule := "| Policy |", "|---|"
+	for _, c := range cases {
+		header, rule = header+" "+cell(c.Name)+" |", rule+"---|"
+	}
+	line("\n%s\n%s", header, rule)
+	for _, name := range append([]string{r.TargetPolicy}, others...) {
+		row := "| `" + cell(name) + "` |"
+		for _, c := range cases {
+			row += " " + c.PolicyResult(name) + " |"
+		}
+		line("%s", row)
+	}
+	line("\nPolicies that no case violates are not listed. A policy that only a candidate violates is a new finding and leads to FAIL.")
+}
+
+// Cases returns the baseline and every candidate that was run.
+func (r *Report) Cases() []verify.CaseResult {
 	var cases []verify.CaseResult
 	if r.Baseline != nil {
 		cases = append(cases, *r.Baseline)

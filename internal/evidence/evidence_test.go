@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fahrimert/kube-verdict-2/internal/policy"
 	"github.com/fahrimert/kube-verdict-2/internal/verify"
 )
 
@@ -45,6 +46,10 @@ func TestWrite(t *testing.T) {
 		}
 	}
 
+	if strings.Contains(string(markdown), "olic") {
+		t.Errorf("a report without a target policy mentions policies:\n%s", markdown)
+	}
+
 	data, err := os.ReadFile(filepath.Join(dir, JSONFile))
 	if err != nil {
 		t.Fatal(err)
@@ -59,5 +64,35 @@ func TestWrite(t *testing.T) {
 	}
 	if decoded.SchemaVersion != schemaVersion || decoded.Candidates[0].Verdict != "FAIL" || decoded.Baseline.Observation.Smoke != "unknown" {
 		t.Errorf("unexpected evidence: %+v", decoded)
+	}
+}
+
+func TestPoliciesInReport(t *testing.T) {
+	judged := func(name string, violations ...string) verify.CaseResult {
+		return verify.CaseResult{Name: name, PolicySet: "Kyverno v1", Observation: verify.Observation{Violations: violations}}
+	}
+	baseline, good, worse := judged("baseline", "old", "target"), judged("good", "old"), judged("worse", "new", "old")
+	worse.Details.Violations = []policy.Finding{{Policy: "new", Violated: true, Message: "not | allowed"}}
+	report := New("run-1", Environment{})
+	report.TargetPolicy, report.Baseline = "target", &baseline
+	report.Candidates = []verify.CandidateResult{
+		{Name: "good", Case: &good}, {Name: "worse", Case: &worse},
+		{Name: "missing image", Case: &verify.CaseResult{Name: "missing image"}},
+	}
+	markdown := report.Markdown()
+	for _, want := range []string{
+		"| Case | Patch applied | Target policy |",
+		"- Target: `target`\n- Evaluated: Kyverno v1\n\n",
+		`| Policy | baseline | good | worse | missing image |
+|---|---|---|---|---|
+| ` + "`target`" + ` | violated | passed | passed | not checked |
+| ` + "`new`" + ` | passed | passed | violated | not checked |
+| ` + "`old`" + ` | violated | violated | violated | not checked |
+`,
+		"- Violates `new`: not \\| allowed",
+	} {
+		if !strings.Contains(markdown, want) {
+			t.Errorf("report lacks %q:\n%s", want, markdown)
+		}
 	}
 }

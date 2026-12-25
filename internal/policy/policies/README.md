@@ -9,3 +9,9 @@ Unmodified copies from <https://github.com/kyverno/policies> at commit
   `baseline` and `restricted`.
 
 They are made for the Kyverno version in `../kyverno.go`. Update both together.
+
+Reports name the checksum of all files together. To get it from this directory:
+
+```bash
+(export LC_ALL=C; sha256sum *.yaml | sha256sum)
+```

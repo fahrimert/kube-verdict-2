@@ -18,6 +18,7 @@ import (
 
 	"github.com/fahrimert/kube-verdict-2/internal/candidate"
 	"github.com/fahrimert/kube-verdict-2/internal/evidence"
+	"github.com/fahrimert/kube-verdict-2/internal/policy"
 	"github.com/fahrimert/kube-verdict-2/internal/sandbox"
 	"github.com/fahrimert/kube-verdict-2/internal/verify"
 )
@@ -33,6 +34,7 @@ type inputs struct {
 	baseline   *appsv1.Deployment
 	service    *corev1.Service
 	candidates []verify.Candidate
+	policies   verify.Policies
 }
 
 // runExperiment implements the run command and returns the exit code.
@@ -46,6 +48,8 @@ func runExperiment(ctx context.Context, args []string, stdout, stderr io.Writer)
 		patchPaths = append(patchPaths, path)
 		return nil
 	})
+	target := flags.String("policy", "", "Kyverno policy that the patches are meant to satisfy, such as require-ro-rootfs; without it only readOnlyRootFilesystem is checked")
+	kyvernoPath := flags.String("kyverno", filepath.Join("bin", "kyverno"), "path to the Kyverno CLI; only needed with --policy")
 	keep := flags.Bool("keep", false, "keep the test cluster for inspection")
 	cfg := sandboxFlags(flags, stdout)
 	if err := flags.Parse(args); err != nil {
@@ -69,6 +73,18 @@ func runExperiment(ctx context.Context, args []string, stdout, stderr io.Writer)
 	in, err := readInputs(report, *baselinePath, *servicePath, patchPaths)
 	if err != nil {
 		return exitError, err
+	}
+	if *target != "" {
+		if err := policy.CheckTarget(*target); err != nil {
+			return exitError, err
+		}
+		kyverno, err := policy.NewKyverno(ctx, *kyvernoPath)
+		if err != nil {
+			return exitError, err
+		}
+		defer func() { _ = kyverno.Close() }()
+		report.TargetPolicy = *target
+		in.policies = verify.Policies{Set: kyverno.Set(), Evaluate: kyverno.Evaluate}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, runTimeout)
@@ -167,6 +183,8 @@ func experiment(ctx context.Context, box *sandbox.Sandbox, in *inputs, report *e
 		Owner:        box.RunID,
 		Service:      in.service,
 		Smoke:        verify.HTTPSmoke(client, in.service),
+		Target:       report.TargetPolicy,
+		Policies:     in.policies,
 		CaseTimeout:  caseTimeout,
 		PollInterval: pollInterval,
 		Log:          stdout,
@@ -222,6 +240,12 @@ func printSummary(stdout io.Writer, report *evidence.Report, reportPath string) 
 		for _, log := range c.Case.Details.Logs {
 			lines := strings.Split(log.Text, "\n")
 			_, _ = fmt.Fprintf(stdout, "%-12s  last log line of %s: %s\n", "", log.Container, lines[len(lines)-1])
+		}
+	}
+	if report.TargetPolicy != "" && report.Baseline != nil {
+		_, _ = fmt.Fprintf(stdout, "\npolicy %s:\n", report.TargetPolicy)
+		for _, c := range report.Cases() {
+			_, _ = fmt.Fprintf(stdout, "  %-10s %s\n", c.PolicyResult(report.TargetPolicy), c.Name)
 		}
 	}
 	if reportPath != "" {

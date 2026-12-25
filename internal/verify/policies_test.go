@@ -53,7 +53,7 @@ func TestTargetPolicyDecides(t *testing.T) {
 			t.Parallel()
 			experiment := newExperiment(t, tt.kubelet)
 			experiment.Target = "ro"
-			experiment.Policies = func(_ context.Context, pod *corev1.Pod) ([]policy.Finding, error) {
+			experiment.Policies.Evaluate = func(_ context.Context, pod *corev1.Pod) ([]policy.Finding, error) {
 				if pod.Namespace == "kube-verdict-2-baseline" {
 					return tt.baseline, nil
 				}
@@ -71,8 +71,9 @@ func TestTargetPolicyDecides(t *testing.T) {
 func TestPoliciesAreAskedOnceAboutTheFinalPod(t *testing.T) {
 	experiment := newExperiment(t, ready)
 	experiment.Target = "ro"
+	experiment.Policies.Set = "set-1"
 	calls := 0
-	experiment.Policies = func(_ context.Context, pod *corev1.Pod) ([]policy.Finding, error) {
+	experiment.Policies.Evaluate = func(_ context.Context, pod *corev1.Pod) ([]policy.Finding, error) {
 		calls++
 		if pod.Name != "demo-1" || !isReady(pod) {
 			t.Errorf("asked about Pod %q with status %+v", pod.Name, pod.Status)
@@ -97,6 +98,12 @@ func TestPoliciesAreAskedOnceAboutTheFinalPod(t *testing.T) {
 	if calls != 1 {
 		t.Errorf("the policies were asked %d times, want once", calls)
 	}
+	if result.PolicySet != "set-1" {
+		t.Errorf("policy set = %q, want set-1", result.PolicySet)
+	}
+	if got := result.PolicyResult("ro") + ", " + result.PolicyResult("root"); got != "violated, passed" {
+		t.Errorf("ro, root = %s", got)
+	}
 	if want := []string{"old", "ro"}; !reflect.DeepEqual(result.Observation.Violations, want) {
 		t.Errorf("violations = %v, want %v", result.Observation.Violations, want)
 	}
@@ -111,7 +118,7 @@ func TestStoppedPolicyCheckIsRepeated(t *testing.T) {
 	experiment := newExperiment(t, ready)
 	experiment.Target = "ro"
 	ctx, stop := context.WithCancel(t.Context())
-	experiment.Policies = func(ctx context.Context, _ *corev1.Pod) ([]policy.Finding, error) {
+	experiment.Policies.Evaluate = func(ctx context.Context, _ *corev1.Pod) ([]policy.Finding, error) {
 		stop()
 		return violating("ro"), ctx.Err()
 	}
@@ -135,7 +142,7 @@ func TestStoppedPolicyCheckIsRepeated(t *testing.T) {
 
 func TestWithoutTargetNoPolicyIsAsked(t *testing.T) {
 	experiment := newExperiment(t, ready)
-	experiment.Policies = func(context.Context, *corev1.Pod) ([]policy.Finding, error) {
+	experiment.Policies.Evaluate = func(context.Context, *corev1.Pod) ([]policy.Finding, error) {
 		t.Error("a policy was asked")
 		return nil, nil
 	}
@@ -144,7 +151,22 @@ func TestWithoutTargetNoPolicyIsAsked(t *testing.T) {
 		t.Errorf("got %s: %s; want PASS from the built-in check", results[0].Verdict, results[0].Reason)
 	}
 	// Reports of runs without a target must not change.
-	if data, err := json.Marshal(base); err != nil || strings.Contains(string(data), "violations") {
-		t.Errorf("evidence = %s, %v; want no violations field", data, err)
+	if data, err := json.Marshal(base); err != nil || strings.Contains(string(data), "violations") || strings.Contains(string(data), "policySet") {
+		t.Errorf("evidence = %s, %v; want no policy fields", data, err)
+	}
+}
+
+// TestJudgeNeedsTheSamePolicies: with other policies, an old finding of the
+// baseline could look like a new one of the candidate, or the other way round.
+func TestJudgeNeedsTheSamePolicies(t *testing.T) {
+	baseline := CaseResult{PolicySet: "set-1", Observation: healthyBaseline}
+	for _, tt := range []struct {
+		set  string
+		want Verdict
+	}{{"set-1", Pass}, {"set-2", Inconclusive}} {
+		got := Judge(baseline, CaseResult{PolicySet: tt.set, Observation: goodCandidate})
+		if got.Verdict != tt.want {
+			t.Errorf("%s: got %s: %s; want %s", tt.set, got.Verdict, got.Reason, tt.want)
+		}
 	}
 }

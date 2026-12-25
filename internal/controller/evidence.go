@@ -69,6 +69,7 @@ func (r *Reconciler) saveEvidence(ctx context.Context, run *v1alpha1.ValidationR
 	report.AddInput("baseline", "spec.baseline", run.Spec.Baseline.Raw)
 	report.AddInput("service", "spec.service", run.Spec.Service.Raw)
 	report.AddInput("patch", "spec.patch", run.Spec.Patch.Raw)
+	report.TargetPolicy = run.Spec.TargetPolicy
 	report.Candidates = []verify.CandidateResult{result}
 	report.Cleanup = "see the condition CleanedUp of the ValidationRun"
 	if run.Status.Baseline != nil {

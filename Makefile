@@ -59,6 +59,7 @@ demo-image: ## Build the demo image
 
 operator-image: ## Build the operator image
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags=-s -o bin/operator-image/operator ./cmd/kube-verdict-2-operator
+	ln -f bin/kyverno bin/operator-image/kyverno
 	docker build --quiet --platform linux/amd64 --provenance=false -t $(OPERATOR_IMAGE) -f cmd/kube-verdict-2-operator/Dockerfile bin/operator-image
 
 install: build demo-image operator-image ## Run the operator in two local clusters that stay

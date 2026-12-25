@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -30,12 +31,14 @@ import (
 
 	"github.com/fahrimert/kube-verdict-2/api/v1alpha1"
 	"github.com/fahrimert/kube-verdict-2/internal/evidence"
+	"github.com/fahrimert/kube-verdict-2/internal/policy"
 	"github.com/fahrimert/kube-verdict-2/internal/verify"
 )
 
 const (
 	testInterval = time.Millisecond
 	sandboxID    = "test-sandbox"
+	target       = "require-ro-rootfs"
 )
 
 var (
@@ -58,6 +61,10 @@ type lab struct {
 	// before. 0 means never.
 	crashAt, writes int
 	dead            bool
+	// policySet and violations are what Kyverno would say. The baseline always
+	// violates the target and "old"; violations are those of the candidate.
+	policySet  string
+	violations []string
 	// candidateImage is the image that the patched workload really runs.
 	candidateImage string
 	// created counts what was really created in the test cluster.
@@ -66,7 +73,7 @@ type lab struct {
 
 func newLab(t *testing.T, name string) *lab {
 	t.Helper()
-	l := &lab{t: t, name: name, candidateImage: "sha256:1", created: map[string]int{}}
+	l := &lab{t: t, name: name, candidateImage: "sha256:1", policySet: "set-1", created: map[string]int{}}
 	l.sandbox = fake.NewClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
 		Name: SystemNamespace, Labels: map[string]string{SandboxLabel: sandboxID},
 	}})
@@ -172,8 +179,25 @@ func (l *lab) reconciler() *Reconciler {
 				return verify.SmokeResult{Result: verify.Passed, Detail: "ok"}
 			}
 		},
+		Policies:     verify.Policies{Set: l.policySet, Evaluate: l.evaluate},
 		PollInterval: testInterval,
 	}
+}
+
+// evaluate stands in for Kyverno.
+func (l *lab) evaluate(_ context.Context, pod *corev1.Pod) ([]policy.Finding, error) {
+	violated := l.violations
+	if strings.HasSuffix(pod.Namespace, "-baseline") {
+		violated = []string{"old", target}
+	}
+	if slices.Contains(violated, "broken") {
+		return nil, errors.New("kyverno wrote no output")
+	}
+	var findings []policy.Finding
+	for _, name := range []string{"new", "old", target} {
+		findings = append(findings, policy.Finding{Policy: name, Violated: slices.Contains(violated, name), Message: "about " + name})
+	}
+	return findings, nil
 }
 
 func (l *lab) request() ctrl.Request {
@@ -325,11 +349,67 @@ func TestVerdicts(t *testing.T) {
 	}
 }
 
+func startWithTarget(t *testing.T, file, name string, violations ...string) *lab {
+	t.Helper()
+	l := newLab(t, name)
+	l.violations = violations
+	run := sample(t, file, name)
+	run.Spec.TargetPolicy = target
+	if err := create(t, run); err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+func TestTargetPolicy(t *testing.T) {
+	tests := []struct {
+		file, name string
+		violations []string
+		want       verify.Verdict
+		reason     string
+	}{
+		{"patch-b.yaml", "target-fixed", []string{"old"}, verify.Pass, "every check"},
+		{"patch-a.yaml", "target-fixed-but-crashes", []string{"old"}, verify.Fail, "exited with code 1"},
+		{"patch-b.yaml", "target-not-fixed", []string{"old", target}, verify.Fail, "still present"},
+		{"patch-b.yaml", "new-finding", []string{"new", "old"}, verify.Fail, "new finding: new"},
+		{"patch-b.yaml", "kyverno-broken", []string{"broken"}, verify.Inconclusive, "policy check: kyverno wrote no output"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Every step is done by a new operator, so the comparison depends on
+			// what the status says about the baseline.
+			run := startWithTarget(t, tt.file, tt.name, tt.violations...).untilDone()
+			l := &lab{t: t}
+			l.wantVerdict(run, tt.want, tt.reason)
+			if got, want := run.Status.Baseline.Violations, []string{"old", target}; !slices.Equal(got, want) || run.Status.Baseline.PolicySet != "set-1" {
+				t.Errorf("baseline violations = %v by %q, want %v by set-1", got, run.Status.Baseline.PolicySet, want)
+			}
+			if tt.want != verify.Inconclusive && !slices.Equal(run.Status.Candidate.Violations, tt.violations) {
+				t.Errorf("candidate violations = %v, want %v", run.Status.Candidate.Violations, tt.violations)
+			}
+			report := l.wantEvidence(run)
+			if report.TargetPolicy != target || len(report.Baseline.Details.Violations) != 2 || report.Baseline.Details.Violations[1].Message != "about "+target {
+				t.Errorf("evidence about %q = %+v, want the target and both messages", report.TargetPolicy, report.Baseline.Details.Violations)
+			}
+		})
+	}
+}
+
+// TestOperatorUpdateBetweenCases judges the candidate by other policies than the
+// baseline.
+func TestOperatorUpdateBetweenCases(t *testing.T) {
+	l := startWithTarget(t, "patch-b.yaml", "updated-operator", "new")
+	l.untilPhase(v1alpha1.PhaseCandidate)
+	l.policySet = "set-2"
+	l.wantVerdict(l.untilDone(), verify.Inconclusive, "other policies")
+}
+
 // TestCrashAtEveryWrite kills the operator once before each of its writes. A
 // write is the only thing that others can see, so these are all the moments
-// that matter. The result has to be the same each time.
+// that matter. The result has to be the same each time. A target policy gives the
+// status the most to remember.
 func TestCrashAtEveryWrite(t *testing.T) {
-	undisturbed := start(t, "patch-a.yaml", "no-crash")
+	undisturbed := startWithTarget(t, "patch-a.yaml", "no-crash", "old")
 	undisturbed.untilDone()
 	total := undisturbed.writes
 	if total < 10 {
@@ -339,11 +419,8 @@ func TestCrashAtEveryWrite(t *testing.T) {
 	for n := 1; n <= total; n++ {
 		t.Run(fmt.Sprintf("write-%d", n), func(t *testing.T) {
 			t.Parallel()
-			l := newLab(t, fmt.Sprintf("crash-%d", n))
+			l := startWithTarget(t, "patch-a.yaml", fmt.Sprintf("crash-%d", n), "old")
 			l.crashAt = n
-			if err := create(t, sample(t, "patch-a.yaml", l.name)); err != nil {
-				t.Fatal(err)
-			}
 			run := l.untilDone()
 			if l.writes < n {
 				t.Fatal("the operator never crashed")

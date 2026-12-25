@@ -21,6 +21,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	"github.com/fahrimert/kube-verdict-2/internal/controller"
+	"github.com/fahrimert/kube-verdict-2/internal/policy"
 	"github.com/fahrimert/kube-verdict-2/internal/verify"
 )
 
@@ -44,13 +45,14 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, args []string, stderr io.Writer) error {
+func run(ctx context.Context, args []string, stderr io.Writer) (err error) {
 	flags := flag.NewFlagSet("kube-verdict-2-operator", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	kubeconfig := flags.String("kubeconfig", "", "cluster with the ValidationRuns; only needed outside of a Pod")
 	sandboxKubeconfig := flags.String("sandbox-kubeconfig", "", "test cluster that the workloads run in (required)")
 	sandboxID := flags.String("sandbox-id", "", "ID that the test cluster is marked with (required)")
 	lockNamespace := flags.String("lock-namespace", "", "namespace for the lock that lets only one operator work; only needed outside of a Pod")
+	kyvernoPath := flags.String("kyverno", "/kyverno", "path to the Kyverno CLI")
 	healthAddress := flags.String("health-address", "0", "address for /healthz and /readyz; 0 turns them off")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -76,11 +78,18 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		return fmt.Errorf("create client for the test cluster: %w", err)
 	}
 
+	kyverno, err := policy.NewKyverno(ctx, *kyvernoPath)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, kyverno.Close()) }()
+
 	log := logr.FromSlogHandler(slog.NewTextHandler(stderr, nil))
 	ctrl.SetLogger(log)
 	manager, err := controller.NewManager(config, &controller.Reconciler{
 		Sandbox:      controller.Sandbox{Client: sandboxClient, ID: *sandboxID},
 		Smoke:        verify.HTTPSmoke,
+		Policies:     verify.Policies{Set: kyverno.Set(), Evaluate: kyverno.Evaluate},
 		PollInterval: pollInterval,
 	}, controller.Options{
 		Log:           log,

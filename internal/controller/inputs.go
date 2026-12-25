@@ -7,6 +7,7 @@ import (
 
 	"github.com/fahrimert/kube-verdict-2/api/v1alpha1"
 	"github.com/fahrimert/kube-verdict-2/internal/candidate"
+	"github.com/fahrimert/kube-verdict-2/internal/policy"
 )
 
 // inputs are the checked manifests of one ValidationRun.
@@ -30,6 +31,11 @@ func parseInputs(spec v1alpha1.ValidationRunSpec) (*inputs, error) {
 	patched, err := candidate.Build(baseline, spec.Patch.Raw)
 	if err != nil {
 		return nil, err
+	}
+	if spec.TargetPolicy != "" {
+		if err := policy.CheckTarget(spec.TargetPolicy); err != nil {
+			return nil, err
+		}
 	}
 	return &inputs{baseline, service, patched}, nil
 }

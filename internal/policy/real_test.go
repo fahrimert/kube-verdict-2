@@ -3,9 +3,11 @@
 package policy
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -50,10 +52,15 @@ func TestRealKyverno(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	k, err := NewKyverno(t.Context(), binary, filepath.Join(t.TempDir(), "policies"))
+	k, err := NewKyverno(t.Context(), binary)
 	if err != nil {
 		t.Fatalf("%v (run \"make tools\" first)", err)
 	}
+	t.Cleanup(func() {
+		if err := k.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	changed := func(patch string, change func(*corev1.PodSpec)) *corev1.Pod {
 		pod := demoPod(t, patch)
 		change(&pod.Spec)
@@ -66,6 +73,12 @@ func TestRealKyverno(t *testing.T) {
 		want []string
 	}{
 		{"baseline", demoPod(t, ""), []string{"require-ro-rootfs"}},
+		// Kyverno answers nothing at all to a line of more than 64 KiB.
+		{"large Pod", changed("", func(s *corev1.PodSpec) {
+			for i := range 100 {
+				s.Containers[0].Env = append(s.Containers[0].Env, corev1.EnvVar{Name: fmt.Sprint("V", i), Value: strings.Repeat("x", 1000)})
+			}
+		}), []string{"require-ro-rootfs"}},
 		{"patch A", demoPod(t, "patch-a.yaml"), nil},
 		{"patch B", demoPod(t, "patch-b.yaml"), nil},
 		{"root is not ruled out", changed("", func(s *corev1.PodSpec) { s.SecurityContext.RunAsNonRoot = nil }),

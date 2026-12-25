@@ -4,6 +4,7 @@ package policy
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,17 @@ const (
 //go:embed policies/*.yaml
 var policyFiles embed.FS
 
+// targets are the policies that an allowed patch can satisfy.
+var targets = []string{"require-ro-rootfs"}
+
+// CheckTarget refuses a policy that no patch could be verified against.
+func CheckTarget(name string) error {
+	if !slices.Contains(targets, name) {
+		return fmt.Errorf("policy %q cannot be a target; choose one of: %s", name, strings.Join(targets, ", "))
+	}
+	return nil
+}
+
 // Finding is the answer of one policy for one Pod.
 type Finding struct {
 	Policy   string `json:"policy"`
@@ -46,13 +58,17 @@ type Kyverno struct {
 	binary   string
 	dir      string
 	policies []string
+	set      string
 	timeout  time.Duration
+	// turn lets one evaluation run at a time, because each needs far more memory
+	// than the rest of the program.
+	turn chan struct{}
 }
 
-// NewKyverno checks the CLI's version and writes the policies to dir, which
-// must not exist yet. The caller deletes it.
-func NewKyverno(ctx context.Context, binary, dir string) (*Kyverno, error) {
-	k := &Kyverno{binary: binary, dir: dir, timeout: callTimeout}
+// NewKyverno checks the CLI's version and writes the policies to a temporary
+// directory. Close deletes it.
+func NewKyverno(ctx context.Context, binary string) (*Kyverno, error) {
+	k := &Kyverno{binary: binary, timeout: callTimeout, turn: make(chan struct{}, 1)}
 	output, _, err := k.call(ctx, nil, "version")
 	if err != nil {
 		return nil, fmt.Errorf("check the Kyverno version: %w", err)
@@ -62,27 +78,47 @@ func NewKyverno(ctx context.Context, binary, dir string) (*Kyverno, error) {
 		return nil, fmt.Errorf("Kyverno %s is required, found %q", KyvernoVersion, version)
 	}
 
-	if err := os.Mkdir(dir, 0o700); err != nil {
+	if k.dir, err = os.MkdirTemp("", "kube-verdict-2-policies-"); err != nil {
 		return nil, fmt.Errorf("create the policy directory: %w", err)
 	}
+	if err := k.writePolicies(); err != nil {
+		return nil, errors.Join(err, k.Close())
+	}
+	return k, nil
+}
+
+func (k *Kyverno) writePolicies() error {
 	files, err := fs.Glob(policyFiles, "policies/*.yaml")
 	if err != nil {
-		return nil, fmt.Errorf("list the policies: %w", err)
+		return fmt.Errorf("list the policies: %w", err)
 	}
+	// The same as "sha256sum *.yaml | sha256sum" in a shell with LC_ALL=C.
+	digest := sha256.New()
 	for _, file := range files {
 		data, err := policyFiles.ReadFile(file)
 		if err != nil {
-			return nil, fmt.Errorf("read a policy: %w", err)
+			return fmt.Errorf("read a policy: %w", err)
 		}
 		name := filepath.Base(file)
-		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
-			return nil, fmt.Errorf("write a policy: %w", err)
+		if err := os.WriteFile(filepath.Join(k.dir, name), data, 0o600); err != nil {
+			return fmt.Errorf("write a policy: %w", err)
 		}
+		_, _ = fmt.Fprintf(digest, "%x  %s\n", sha256.Sum256(data), name)
 		k.policies = append(k.policies, strings.TrimSuffix(name, ".yaml"))
 	}
 	slices.Sort(k.policies)
-	return k, nil
+	k.set = fmt.Sprintf("Kyverno %s with %d policies, SHA-256 %x", KyvernoVersion, len(files), digest.Sum(nil))
+	return nil
 }
+
+// Close deletes the temporary directory.
+func (k *Kyverno) Close() error {
+	return os.RemoveAll(k.dir)
+}
+
+// Set names the tool and the policies behind the findings. Findings can only be
+// compared if their sets are equal.
+func (k *Kyverno) Set() string { return k.set }
 
 // Evaluate returns one finding for every policy, sorted by name. If the
 // answer of a single policy is missing or unclear, it returns an error and no
@@ -91,9 +127,17 @@ func (k *Kyverno) Evaluate(ctx context.Context, pod *corev1.Pod) ([]Finding, err
 	// Objects read through client-go do not say what they are.
 	pod = pod.DeepCopy()
 	pod.APIVersion, pod.Kind = "v1", "Pod"
-	input, err := json.Marshal(pod)
+	// Kyverno silently drops a line of more than 64 KiB, so a large Pod must not
+	// be written as a single one.
+	input, err := json.MarshalIndent(pod, "", " ")
 	if err != nil {
 		return nil, fmt.Errorf("encode the Pod: %w", err)
+	}
+	select {
+	case k.turn <- struct{}{}:
+		defer func() { <-k.turn }()
+	case <-ctx.Done():
+		return nil, fmt.Errorf("wait for another evaluation: %w", ctx.Err())
 	}
 	output, code, err := k.call(ctx, input, "apply", k.dir, "--resource", "-", "--policy-report", "--output-format", "json")
 	if err != nil {

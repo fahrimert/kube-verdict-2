@@ -42,7 +42,7 @@ const (
 
 // Reconciler carries out ValidationRuns.
 //
-// It never waits. Each call looks at one run, does the next small piece of
+// It never waits for a workload. Each call looks at one run, does the next small piece of
 // work and saves how far it got in the status of the run. A phase is saved
 // before its work begins, so a restarted operator finds the namespaces of its
 // predecessor and continues with them instead of starting over.
@@ -53,6 +53,8 @@ type Reconciler struct {
 	Sandbox Sandbox
 	// Smoke creates the smoke test for a Service.
 	Smoke func(kubernetes.Interface, *corev1.Service) func(context.Context, string) verify.SmokeResult
+	// Policies judges the workloads of runs with a target policy.
+	Policies verify.Policies
 	// PollInterval is the pause between two looks at a workload.
 	PollInterval time.Duration
 }
@@ -182,6 +184,8 @@ func (r *Reconciler) runCase(ctx context.Context, run *v1alpha1.ValidationRun) (
 			Owner:        string(run.UID),
 			Service:      in.service,
 			Smoke:        r.Smoke(r.Sandbox.Client, in.service),
+			Target:       run.Spec.TargetPolicy,
+			Policies:     r.Policies,
 			CaseTimeout:  timeout(run),
 			PollInterval: r.PollInterval,
 			Log:          io.Discard,

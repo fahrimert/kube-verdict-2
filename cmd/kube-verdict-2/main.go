@@ -23,7 +23,7 @@ const (
 
 const usage = `Usage:
   kube-verdict-2 run --baseline FILE --service FILE --patch FILE [--patch FILE ...]
-                                         verify patches in a throwaway test cluster
+                       [--policy NAME]   verify patches in a throwaway test cluster
   kube-verdict-2 cleanup                 list runs that left a test cluster behind
   kube-verdict-2 cleanup --run-id ID     delete the test cluster of one run
 

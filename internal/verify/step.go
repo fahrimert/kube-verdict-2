@@ -87,7 +87,7 @@ func (e Experiment) advance(ctx context.Context, c Case, result *CaseResult) (*c
 // returns false, and records nothing, if the caller was stopped meanwhile.
 func (e Experiment) checkPolicies(ctx context.Context, result *CaseResult, pod *corev1.Pod) bool {
 	observation := &result.Observation
-	findings, err := e.Policies(ctx, pod)
+	findings, err := e.Policies.Evaluate(ctx, pod)
 	if ctx.Err() != nil {
 		return false
 	}
@@ -95,6 +95,7 @@ func (e Experiment) checkPolicies(ctx context.Context, result *CaseResult, pod *
 		observation.InfraError = "policy check: " + err.Error()
 		return true
 	}
+	result.PolicySet = e.Policies.Set
 	for _, finding := range findings {
 		if finding.Policy == e.Target {
 			observation.Security = passedIf(!finding.Violated)

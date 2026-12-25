@@ -125,7 +125,9 @@ spec:
               cpu: 20m
               memory: 32Mi
             limits:
-              memory: 128Mi
+              # Measured with Kyverno: 90 MiB for the demo, 175 MiB for four runs
+              # at once with Pods of 900 KB each.
+              memory: 256Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -135,6 +137,9 @@ spec:
             - name: sandbox
               mountPath: /etc/kube-verdict-2/sandbox
               readOnly: true
+            # The policies are written here for Kyverno.
+            - name: tmp
+              mountPath: /tmp
       volumes:
         - name: sandbox
           secret:
@@ -143,3 +148,6 @@ spec:
             items:
               - key: kubeconfig
                 path: kubeconfig
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
