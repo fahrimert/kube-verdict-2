@@ -84,9 +84,12 @@ spec:
                 description: |-
                   TargetPolicy is the Kyverno policy that the patch is meant to satisfy. The
                   patch must also not violate any other built-in policy that the baseline
-                  passes. Without a target, only readOnlyRootFilesystem is checked.
+                  passes. Without a target, only readOnlyRootFilesystem is checked. With
+                  require-run-as-nonroot, the patch may also set runAsNonRoot and runAsUser,
+                  and the workload may run as root in the test cluster.
                 enum:
                 - require-ro-rootfs
+                - require-run-as-nonroot
                 type: string
               timeoutSeconds:
                 default: 90
@@ -156,6 +159,11 @@ spec:
                   readyAt:
                     description: ReadyAt is when the Pod was first seen ready.
                     format: date-time
+                    type: string
+                  refused:
+                    description: |-
+                      Refused is why Kubernetes does not start a container that must not run as
+                      root.
                     type: string
                   security:
                     description: |-
@@ -237,6 +245,11 @@ spec:
                   readyAt:
                     description: ReadyAt is when the Pod was first seen ready.
                     format: date-time
+                    type: string
+                  refused:
+                    description: |-
+                      Refused is why Kubernetes does not start a container that must not run as
+                      root.
                     type: string
                   security:
                     description: |-

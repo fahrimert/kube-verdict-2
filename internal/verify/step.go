@@ -64,7 +64,7 @@ func (e Experiment) advance(ctx context.Context, c Case, result *CaseResult) (*c
 			observation.InfraError = "container cannot start: " + reason
 			return pod, true
 		}
-		if observation.ExitCode != 0 {
+		if observation.ExitCode != 0 || observation.Refused != "" {
 			return pod, true
 		}
 		if observation.Ready == Passed {

@@ -62,6 +62,9 @@ type Observation struct {
 	// complete if Security has a result, and always empty without a target
 	// policy.
 	Violations []string `json:"violations,omitempty"`
+	// Refused is why the kubelet does not start a container that must not run as
+	// root. Empty means that it did not refuse any.
+	Refused string `json:"refused,omitempty"`
 	// Ready tells whether the Pod became ready in time.
 	Ready Result `json:"ready"`
 	// ExitCode is the last non-zero container exit code, or 0 if none was seen.
@@ -85,6 +88,8 @@ func BaselineProblem(o Observation) string {
 		return "infrastructure error: " + o.InfraError
 	case o.Applied != Passed:
 		return "the live configuration was not confirmed"
+	case o.Refused != "":
+		return "a container was not allowed to start: " + o.Refused
 	case o.ExitCode != 0:
 		return fmt.Sprintf("a container exited with code %d", o.ExitCode)
 	case o.Ready != Passed:
@@ -117,6 +122,10 @@ func Decide(baseline, candidate Observation) Decision {
 		return Decision{Inconclusive, "the security check has no result"}
 	case len(newViolations(baseline, candidate)) > 0:
 		return Decision{Fail, "the patch causes a new finding: " + strings.Join(newViolations(baseline, candidate), ", ")}
+	case candidate.Refused != "":
+		// The same container started without the patch, and nothing but the
+		// settings behind this refusal could have changed.
+		return Decision{Fail, "the patched container is not allowed to start: " + candidate.Refused + "; the baseline did start"}
 	case stoppedFromOutside(candidate.ExitCode):
 		return Decision{Inconclusive, fmt.Sprintf("a container ended with code %d, which does not show who caused it", candidate.ExitCode)}
 	case candidate.ExitCode != 0:

@@ -46,6 +46,8 @@ type PodSummary struct {
 	Phase    string            `json:"phase"`
 	Restarts int32             `json:"restarts"`
 	ImageIDs map[string]string `json:"imageIDs"`
+	// UserIDs are the users that the containers really ran as; 0 is root.
+	UserIDs map[string]int64 `json:"userIDs,omitempty"`
 }
 
 // Log is the end of one container's output.
@@ -55,10 +57,13 @@ type Log struct {
 }
 
 func summarize(pod *corev1.Pod) *PodSummary {
-	summary := &PodSummary{Name: pod.Name, Phase: string(pod.Status.Phase), ImageIDs: map[string]string{}}
+	summary := &PodSummary{Name: pod.Name, Phase: string(pod.Status.Phase), ImageIDs: map[string]string{}, UserIDs: map[string]int64{}}
 	for _, status := range containerStatuses(pod) {
 		summary.Restarts += status.RestartCount
 		summary.ImageIDs[status.Name] = status.ImageID
+		if status.User != nil && status.User.Linux != nil {
+			summary.UserIDs[status.Name] = status.User.Linux.UID
+		}
 	}
 	return summary
 }

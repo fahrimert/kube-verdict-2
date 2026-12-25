@@ -73,13 +73,17 @@ func TestPoliciesInReport(t *testing.T) {
 	}
 	baseline, good, worse := judged("baseline", "old", "target"), judged("good", "old"), judged("worse", "new", "old")
 	worse.Details.Violations = []policy.Finding{{Policy: "new", Violated: true, Message: "not | allowed"}}
+	baseline.Details.Pod = &verify.PodSummary{Name: "x", UserIDs: map[string]int64{"app": 0, "sidecar": 1000}, ImageIDs: map[string]string{"app": "sha256:1", "stuck": ""}}
 	report := New("run-1", Environment{})
 	report.TargetPolicy, report.Baseline = "target", &baseline
 	report.Candidates = []verify.CandidateResult{
 		{Name: "good", Case: &good}, {Name: "worse", Case: &worse},
-		{Name: "missing image", Case: &verify.CaseResult{Name: "missing image"}},
+		{Name: "missing image", Case: &verify.CaseResult{Name: "missing image", Observation: verify.Observation{Refused: "would run | as root"}}},
 	}
 	markdown := report.Markdown()
+	if strings.Contains(markdown, "stuck") {
+		t.Errorf("the report shows an image that is not known:\n%s", markdown)
+	}
 	for _, want := range []string{
 		"| Case | Patch applied | Target policy |",
 		"- Target: `target`\n- Evaluated: Kyverno v1\n\n",
@@ -89,6 +93,9 @@ func TestPoliciesInReport(t *testing.T) {
 | ` + "`new`" + ` | passed | passed | violated | not checked |
 | ` + "`old`" + ` | violated | violated | violated | not checked |
 `,
+		"- `app` ran as root\n- `sidecar` ran as user 1000\n",
+		`- Not started by Kubernetes: would run \| as root`,
+		"- Pod Security Standard of the test namespaces: restricted",
 		"- Violates `new`: not \\| allowed",
 	} {
 		if !strings.Contains(markdown, want) {

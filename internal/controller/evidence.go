@@ -54,7 +54,7 @@ func (r *Reconciler) loadBaseline(ctx context.Context, run *v1alpha1.ValidationR
 	}
 	pod := result.Details.Pod
 	if pod != nil && stored.Details.Pod != nil {
-		pod.Phase, pod.Restarts = stored.Details.Pod.Phase, stored.Details.Pod.Restarts
+		pod.Phase, pod.Restarts, pod.UserIDs = stored.Details.Pod.Phase, stored.Details.Pod.Restarts, stored.Details.Pod.UserIDs
 	}
 	result.Details = stored.Details
 	result.Details.Pod = pod

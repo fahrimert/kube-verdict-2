@@ -2,6 +2,7 @@ package verify
 
 import (
 	"slices"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 
@@ -37,6 +38,33 @@ func (e Experiment) record(result *CaseResult, intended corev1.PodSpec, pod *cor
 	}
 	observation.Ready = passedIf(isReady(pod))
 	observation.ExitCode = exitCode(pod)
+	observation.Refused = refusal(pod)
+}
+
+// rootRefusals are the messages of the kubelet for a container that must not run
+// as root but would, or might. The reason alone is not enough: it is the same for
+// a missing ConfigMap. An unknown message counts as an infrastructure problem.
+var rootRefusals = []string{
+	"container has runAsNonRoot and image will run as root",
+	"container has runAsNonRoot and image has non-numeric user",
+	"container's runAsUser breaks non-root policy",
+}
+
+// refusal returns the kubelet's message without the names of this very Pod.
+func refusal(pod *corev1.Pod) string {
+	for _, status := range containerStatuses(pod) {
+		waiting := status.State.Waiting
+		if waiting == nil || waiting.Reason != "CreateContainerConfigError" {
+			continue
+		}
+		for _, known := range rootRefusals {
+			if strings.HasPrefix(waiting.Message, known) {
+				message, _, _ := strings.Cut(waiting.Message, " (pod: ")
+				return message
+			}
+		}
+	}
+	return ""
 }
 
 func passedIf(ok bool) Result {

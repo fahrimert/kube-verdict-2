@@ -4,17 +4,22 @@ KYVERNO_VERSION := v1.20.0
 CONTROLLER_GEN_VERSION := v0.22.0
 SETUP_ENVTEST_VERSION  := v0.25.3
 ENVTEST_K8S_VERSION    := 1.36.2
+
 LINT_SHA256    := 9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
 KYVERNO_SHA256 := 06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2
 KYVERNO_TAR    := kyverno-cli_$(KYVERNO_VERSION)_linux_x86_64.tar.gz
 LINT_NAME      := golangci-lint-$(LINT_VERSION)-linux-amd64
-DEMO_IMAGE   := kube-verdict-2/demo:dev
-OPERATOR_IMAGE := kube-verdict-2/operator:dev
-MANIFESTS    := demo/manifests
-DEMO_FLAGS   := --baseline $(MANIFESTS)/baseline.yaml --service $(MANIFESTS)/service.yaml \
-	--patch $(MANIFESTS)/patch-a.yaml --patch $(MANIFESTS)/patch-b.yaml
 
-.PHONY: tools generate build check lint e2e e2e-cli e2e-operator demo-image demo operator-image install uninstall
+DEMO_IMAGE      := kube-verdict-2/demo:dev
+DEMO_ROOT_IMAGE := kube-verdict-2/demo-root:dev
+OPERATOR_IMAGE  := kube-verdict-2/operator:dev
+MANIFESTS       := demo/manifests
+DEMO_FLAGS      := --baseline $(MANIFESTS)/baseline.yaml --service $(MANIFESTS)/service.yaml \
+	--patch $(MANIFESTS)/patch-a.yaml --patch $(MANIFESTS)/patch-b.yaml
+NONROOT_FLAGS   := --policy require-run-as-nonroot --baseline $(MANIFESTS)/baseline-root.yaml --service $(MANIFESTS)/service.yaml \
+	--patch $(MANIFESTS)/patch-c.yaml --patch $(MANIFESTS)/patch-d.yaml --patch $(MANIFESTS)/patch-e.yaml
+
+.PHONY: tools generate build check lint e2e e2e-cli e2e-operator demo-image demo demo-nonroot operator-image install uninstall
 
 tools: ## Install pinned tools into ./bin
 	GOBIN="$(CURDIR)/bin" go install sigs.k8s.io/kind@$(KIND_VERSION)
@@ -53,9 +58,10 @@ e2e-cli: # part of e2e
 e2e-operator: # part of e2e
 	go test -tags e2e -count=1 -timeout 8m -v -run '^TestOperator$$' ./test/e2e
 
-demo-image: ## Build the demo image
+demo-image: ## Build the demo image, and a variant that runs as root
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags=-s -o bin/demo-image/demo ./demo/app
 	docker build --quiet --platform linux/amd64 --provenance=false -t $(DEMO_IMAGE) -f demo/app/Dockerfile bin/demo-image
+	docker build --quiet --platform linux/amd64 --provenance=false --build-arg UID=0 -t $(DEMO_ROOT_IMAGE) -f demo/app/Dockerfile bin/demo-image
 
 operator-image: ## Build the operator image
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags=-s -o bin/operator-image/operator ./cmd/kube-verdict-2-operator
@@ -65,6 +71,7 @@ operator-image: ## Build the operator image
 install: build demo-image operator-image ## Run the operator in two local clusters that stay
 	bin/kube-verdict-2 install
 	bin/kube-verdict-2 load-image $(DEMO_IMAGE)
+	bin/kube-verdict-2 load-image $(DEMO_ROOT_IMAGE)
 
 uninstall: build ## Delete both clusters again
 	bin/kube-verdict-2 uninstall
@@ -72,3 +79,7 @@ uninstall: build ## Delete both clusters again
 demo: build demo-image ## Verify both demo patches in a throwaway cluster
 	@# Exit code 1 means a candidate failed. Patch A is supposed to.
 	bin/kube-verdict-2 run $(DEMO_FLAGS) || [ $$? -eq 1 ]
+
+demo-nonroot: build demo-image ## Verify three patches for a container that runs as root
+	@# Patches C and E are supposed to fail.
+	bin/kube-verdict-2 run $(NONROOT_FLAGS) || [ $$? -eq 1 ]

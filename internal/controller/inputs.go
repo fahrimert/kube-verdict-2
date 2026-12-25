@@ -28,14 +28,14 @@ func parseInputs(spec v1alpha1.ValidationRunSpec) (*inputs, error) {
 	if err != nil {
 		return nil, err
 	}
-	patched, err := candidate.Build(baseline, spec.Patch.Raw)
-	if err != nil {
-		return nil, err
-	}
 	if spec.TargetPolicy != "" {
 		if err := policy.CheckTarget(spec.TargetPolicy); err != nil {
 			return nil, err
 		}
+	}
+	patched, err := candidate.Build(baseline, spec.Patch.Raw, spec.TargetPolicy)
+	if err != nil {
+		return nil, err
 	}
 	return &inputs{baseline, service, patched}, nil
 }

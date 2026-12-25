@@ -115,7 +115,7 @@ func TestSamplesMatchTheCommandLine(t *testing.T) {
 	}
 	for _, file := range []string{"patch-a.yaml", "patch-b.yaml"} {
 		t.Run(file, func(t *testing.T) {
-			want, err := candidate.Build(baseline, readDemo(t, "manifests/"+file))
+			want, err := candidate.Build(baseline, readDemo(t, "manifests/"+file), "")
 			if err != nil {
 				t.Fatal(err)
 			}

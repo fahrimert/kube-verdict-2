@@ -48,7 +48,7 @@ func runExperiment(ctx context.Context, args []string, stdout, stderr io.Writer)
 		patchPaths = append(patchPaths, path)
 		return nil
 	})
-	target := flags.String("policy", "", "Kyverno policy that the patches are meant to satisfy, such as require-ro-rootfs; without it only readOnlyRootFilesystem is checked")
+	target := flags.String("policy", "", "Kyverno policy that the patches are meant to satisfy: require-ro-rootfs or require-run-as-nonroot; without it only readOnlyRootFilesystem is checked")
 	kyvernoPath := flags.String("kyverno", filepath.Join("bin", "kyverno"), "path to the Kyverno CLI; only needed with --policy")
 	keep := flags.Bool("keep", false, "keep the test cluster for inspection")
 	cfg := sandboxFlags(flags, stdout)
@@ -70,20 +70,22 @@ func runExperiment(ctx context.Context, args []string, stdout, stderr io.Writer)
 	})
 	// Every file is checked before a cluster exists, so a patch that is not
 	// allowed never runs.
+	if *target != "" {
+		if err := policy.CheckTarget(*target); err != nil {
+			return exitError, err
+		}
+		report.TargetPolicy = *target
+	}
 	in, err := readInputs(report, *baselinePath, *servicePath, patchPaths)
 	if err != nil {
 		return exitError, err
 	}
 	if *target != "" {
-		if err := policy.CheckTarget(*target); err != nil {
-			return exitError, err
-		}
 		kyverno, err := policy.NewKyverno(ctx, *kyvernoPath)
 		if err != nil {
 			return exitError, err
 		}
 		defer func() { _ = kyverno.Close() }()
-		report.TargetPolicy = *target
 		in.policies = verify.Policies{Set: kyverno.Set(), Evaluate: kyverno.Evaluate}
 	}
 
@@ -148,7 +150,7 @@ func readInputs(report *evidence.Report, baselinePath, servicePath string, patch
 		if data, err = read("patch", path); err != nil {
 			return nil, err
 		}
-		built, err := candidate.Build(in.baseline, data)
+		built, err := candidate.Build(in.baseline, data, report.TargetPolicy)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}

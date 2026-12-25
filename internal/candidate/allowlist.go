@@ -5,6 +5,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/resource"
+
+	"github.com/fahrimert/kube-verdict-2/internal/policy"
 )
 
 // tmpPath is the only path a patch may make writable.
@@ -20,7 +22,11 @@ var maxTmpSize = resource.MustParse("64Mi")
 // Allowed changes:
 //   - turning readOnlyRootFilesystem on for an existing container
 //   - mounting a new, size-limited, disk-backed emptyDir at /tmp
-func withoutAllowedChanges(baseline, patched *appsv1.Deployment) *appsv1.Deployment {
+//   - only if the target is that nothing runs as root: turning runAsNonRoot on
+//     and setting runAsUser, for the Pod or an existing container. The user may
+//     even be root, because the policies are there to find that out.
+func withoutAllowedChanges(baseline, patched *appsv1.Deployment, target string) *appsv1.Deployment {
+	users := target == policy.NonRoot
 	rest := patched.DeepCopy()
 	basePod, restPod := &baseline.Spec.Template.Spec, &rest.Spec.Template.Spec
 
@@ -36,8 +42,11 @@ func withoutAllowedChanges(baseline, patched *appsv1.Deployment) *appsv1.Deploym
 	}
 
 	mounted := map[string]bool{}
-	undoContainerChanges(basePod.Containers, restPod.Containers, eligible, mounted)
-	undoContainerChanges(basePod.InitContainers, restPod.InitContainers, eligible, mounted)
+	undoContainerChanges(basePod.Containers, restPod.Containers, eligible, mounted, users)
+	undoContainerChanges(basePod.InitContainers, restPod.InitContainers, eligible, mounted, users)
+	if users {
+		undoPodUser(basePod.SecurityContext, restPod)
+	}
 
 	var volumes []corev1.Volume
 	for _, volume := range restPod.Volumes {
@@ -49,7 +58,7 @@ func withoutAllowedChanges(baseline, patched *appsv1.Deployment) *appsv1.Deploym
 	return rest
 }
 
-func undoContainerChanges(base, rest []corev1.Container, eligible, mounted map[string]bool) {
+func undoContainerChanges(base, rest []corev1.Container, eligible, mounted map[string]bool, users bool) {
 	baseByName := map[string]corev1.Container{}
 	for _, container := range base {
 		baseByName[container.Name] = container
@@ -60,7 +69,7 @@ func undoContainerChanges(base, rest []corev1.Container, eligible, mounted map[s
 		if !ok {
 			continue
 		}
-		undoReadOnlyRoot(original.SecurityContext, container)
+		undoSecurityContext(original.SecurityContext, container, users)
 
 		var mounts []corev1.VolumeMount
 		for _, mount := range container.VolumeMounts {
@@ -75,20 +84,50 @@ func undoContainerChanges(base, rest []corev1.Container, eligible, mounted map[s
 	}
 }
 
-func undoReadOnlyRoot(original *corev1.SecurityContext, container *corev1.Container) {
-	current := container.SecurityContext
-	if current == nil || current.ReadOnlyRootFilesystem == nil || !*current.ReadOnlyRootFilesystem {
+func undoSecurityContext(original *corev1.SecurityContext, container *corev1.Container, users bool) {
+	current, before := container.SecurityContext, corev1.SecurityContext{}
+	if current == nil || equality.Semantic.DeepEqual(*current, corev1.SecurityContext{}) {
 		return
 	}
 	if original != nil {
-		current.ReadOnlyRootFilesystem = original.ReadOnlyRootFilesystem
-		return
+		before = *original
 	}
-	current.ReadOnlyRootFilesystem = nil
-	if equality.Semantic.DeepEqual(*current, corev1.SecurityContext{}) {
+	if isTrue(current.ReadOnlyRootFilesystem) {
+		current.ReadOnlyRootFilesystem = before.ReadOnlyRootFilesystem
+	}
+	if users {
+		undoUser(&current.RunAsNonRoot, before.RunAsNonRoot, &current.RunAsUser, before.RunAsUser)
+	}
+	if original == nil && equality.Semantic.DeepEqual(*current, corev1.SecurityContext{}) {
 		container.SecurityContext = nil
 	}
 }
+
+func undoPodUser(original *corev1.PodSecurityContext, pod *corev1.PodSpec) {
+	current, before := pod.SecurityContext, corev1.PodSecurityContext{}
+	if current == nil || equality.Semantic.DeepEqual(*current, corev1.PodSecurityContext{}) {
+		return
+	}
+	if original != nil {
+		before = *original
+	}
+	undoUser(&current.RunAsNonRoot, before.RunAsNonRoot, &current.RunAsUser, before.RunAsUser)
+	if original == nil && equality.Semantic.DeepEqual(*current, corev1.PodSecurityContext{}) {
+		pod.SecurityContext = nil
+	}
+}
+
+// undoUser keeps a removed setting as a difference. Only setting one is allowed.
+func undoUser(nonRoot **bool, nonRootBefore *bool, user **int64, userBefore *int64) {
+	if isTrue(*nonRoot) {
+		*nonRoot = nonRootBefore
+	}
+	if *user != nil {
+		*user = userBefore
+	}
+}
+
+func isTrue(value *bool) bool { return value != nil && *value }
 
 func isSmallEmptyDir(volume corev1.Volume) bool {
 	if volume.EmptyDir == nil || volume.EmptyDir.SizeLimit == nil {

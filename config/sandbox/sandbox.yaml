@@ -103,8 +103,12 @@ spec:
     - expression: "'kube-verdict-2.fahrimert.github.io/run' in variables.labels"
       message: the operator may only change namespaces that belong to a run
       reason: Forbidden
-    - expression: "variables.labels[?'pod-security.kubernetes.io/enforce'].orValue('') == 'restricted'"
-      message: the namespace of a run must enforce the restricted Pod Security Standard
+    # A workload that runs as root is only let in to try patches against that.
+    - expression: >-
+        variables.labels[?'pod-security.kubernetes.io/enforce'].orValue('') in
+        (variables.labels[?'kube-verdict-2.fahrimert.github.io/target'].orValue('') == 'require-run-as-nonroot' ?
+        ['restricted', 'baseline'] : ['restricted'])
+      message: the namespace of a run must enforce the restricted Pod Security Standard, or baseline if the target is require-run-as-nonroot
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

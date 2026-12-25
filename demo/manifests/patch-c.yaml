@@ -1,0 +1,9 @@
+# Candidate C, for baseline-root.yaml: only forbids root. The image still wants to
+# run as root, so the container cannot start.
+spec:
+  template:
+    spec:
+      containers:
+        - name: demo
+          securityContext:
+            runAsNonRoot: true

@@ -14,6 +14,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 	clienttesting "k8s.io/client-go/testing"
+
+	"github.com/fahrimert/kube-verdict-2/internal/policy"
 )
 
 func deployment(readOnly bool) *appsv1.Deployment {
@@ -57,10 +59,12 @@ func ended(code int32) kubelet {
 	}
 }
 
-func waiting(reason string) kubelet {
+func waiting(reason string) kubelet { return waitingWith(reason, "") }
+
+func waitingWith(reason, message string) kubelet {
 	return func(_ string, pod *corev1.Pod) bool {
 		pod.Status = corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{
-			Name: "demo", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: reason}},
+			Name: "demo", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: reason, Message: message}},
 		}}}
 		return true
 	}
@@ -98,6 +102,9 @@ func newExperiment(t *testing.T, candidate kubelet) Experiment {
 	}
 }
 
+// rootMessage was copied from a kubelet of version 1.36.4.
+const rootMessage = `container has runAsNonRoot and image will run as root (pod: "c_probe(948a3094-a8e4-495d-b642-e8a9c77f9b39)", container: demo)`
+
 func TestRunCandidates(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -111,6 +118,10 @@ func TestRunCandidates(t *testing.T) {
 		{"never becomes ready", func(string, *corev1.Pod) bool { return true }, Inconclusive, "cause is unknown"},
 		{"image is missing", waiting("ErrImageNeverPull"), Inconclusive, "ErrImageNeverPull"},
 		{"image cannot be pulled", waiting("ImagePullBackOff"), Inconclusive, "ImagePullBackOff"},
+		{"would run as root", waitingWith("CreateContainerConfigError", rootMessage), Fail, "container has runAsNonRoot and image will run as root; the baseline did start"},
+		{"names root", waitingWith("CreateContainerConfigError", `container's runAsUser breaks non-root policy (pod: "x", container: demo)`), Fail, "breaks non-root policy;"},
+		{"lacks a ConfigMap", waitingWith("CreateContainerConfigError", `configmap "missing" not found`), Inconclusive, "CreateContainerConfigError"},
+		{"cannot start for another reason", waitingWith("RunContainerError", rootMessage), Inconclusive, "RunContainerError"},
 		{"has no Pod", func(string, *corev1.Pod) bool { return false }, Inconclusive, "no Pod was created"},
 		{"is not scheduled", func(_ string, pod *corev1.Pod) bool {
 			pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Message: "Insufficient memory"}}
@@ -216,6 +227,18 @@ func TestUnusableBaselineSkipsCandidates(t *testing.T) {
 	}
 }
 
+// TestRefusedBaselineIsNoComparison: the patch cannot be blamed for a container
+// that does not start without it either. There is also no point in waiting.
+func TestRefusedBaselineIsNoComparison(t *testing.T) {
+	experiment := newExperiment(t, waitingWith("CreateContainerConfigError", rootMessage))
+	experiment.CaseTimeout = time.Hour
+	var result CaseResult
+	finishCase(t, func() bool { return experiment.Step(t.Context(), testCase(), &result) })
+	if got := Decide(result.Observation, goodCandidate); got.Verdict != Inconclusive || !strings.Contains(got.Reason, "not allowed to start") {
+		t.Errorf("got %s: %s; want INCONCLUSIVE because of the baseline", got.Verdict, got.Reason)
+	}
+}
+
 func TestInterruptedRunIsInconclusive(t *testing.T) {
 	experiment := newExperiment(t, ready)
 	ctx, interrupt := context.WithCancel(t.Context())
@@ -239,6 +262,24 @@ func TestAPIErrorIsInconclusive(t *testing.T) {
 	_, results := experiment.Run(t.Context(), deployment(false), []Candidate{{"a", deployment(true)}})
 	if results[0].Verdict != Inconclusive || !strings.Contains(results[0].Reason, "connection refused") {
 		t.Fatalf("got %s: %s; want INCONCLUSIVE", results[0].Verdict, results[0].Reason)
+	}
+}
+
+// TestPodSecurityLevel: only a run about root may let root in.
+func TestPodSecurityLevel(t *testing.T) {
+	for target, want := range map[string]string{"": "restricted", policy.ReadOnlyRoot: "restricted", policy.NonRoot: "baseline"} {
+		experiment := newExperiment(t, ready)
+		experiment.Target = target
+		if err := experiment.createNamespace(t.Context(), "x"); err != nil {
+			t.Fatal(err)
+		}
+		namespace, err := experiment.Client.CoreV1().Namespaces().Get(t.Context(), "x", metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := namespace.Labels["pod-security.kubernetes.io/enforce"]; got != want || namespace.Labels[targetLabel] != target {
+			t.Errorf("target %q: labels = %v, want the level %s", target, namespace.Labels, want)
+		}
 	}
 }
 

@@ -1,0 +1,13 @@
+# Candidate E, for baseline-root.yaml: the container is fixed like in D, but the
+# Pod's default user becomes root. The application works, and yet the next
+# container that is added to the Pod would run as root.
+spec:
+  template:
+    spec:
+      securityContext:
+        runAsUser: 0
+      containers:
+        - name: demo
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532

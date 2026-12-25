@@ -29,9 +29,11 @@ type ValidationRunSpec struct {
 
 	// TargetPolicy is the Kyverno policy that the patch is meant to satisfy. The
 	// patch must also not violate any other built-in policy that the baseline
-	// passes. Without a target, only readOnlyRootFilesystem is checked.
+	// passes. Without a target, only readOnlyRootFilesystem is checked. With
+	// require-run-as-nonroot, the patch may also set runAsNonRoot and runAsUser,
+	// and the workload may run as root in the test cluster.
 	// +optional
-	// +kubebuilder:validation:Enum=require-ro-rootfs
+	// +kubebuilder:validation:Enum=require-ro-rootfs;require-run-as-nonroot
 	TargetPolicy string `json:"targetPolicy,omitempty"`
 
 	// TimeoutSeconds limits the baseline and the patched workload, each on its
@@ -111,6 +113,10 @@ type CaseStatus struct {
 	// Smoke tells whether the application answered the smoke test correctly.
 	// +optional
 	Smoke CheckResult `json:"smoke,omitempty"`
+	// Refused is why Kubernetes does not start a container that must not run as
+	// root.
+	// +optional
+	Refused string `json:"refused,omitempty"`
 	// ExitCode is the last non-zero container exit code.
 	// +optional
 	ExitCode int32 `json:"exitCode,omitempty"`

@@ -4,6 +4,7 @@ package install
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"os"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
+	"github.com/fahrimert/kube-verdict-2/internal/policy"
 	"github.com/fahrimert/kube-verdict-2/internal/verify"
 )
 
@@ -175,7 +177,10 @@ func TestPolicy(t *testing.T) {
 		_, err := c.CoreV1().Namespaces().Create(t.Context(), namespace(name, labels), metav1.CreateOptions{})
 		return err
 	}
-	const enforce = "pod-security.kubernetes.io/enforce"
+	const (
+		enforce = "pod-security.kubernetes.io/enforce"
+		target  = "kube-verdict-2.fahrimert.github.io/target"
+	)
 	own := map[string]string{verify.OwnerLabel: "run-1", enforce: "restricted"}
 
 	// The API server needs a moment before it enforces a new policy.
@@ -250,6 +255,27 @@ func TestPolicy(t *testing.T) {
 	}
 	if err := create(operator, "privileged", map[string]string{verify.OwnerLabel: "run-1", enforce: "privileged"}); err == nil || !strings.Contains(err.Error(), notRestricted) {
 		t.Errorf("privileged namespace: error = %v", err)
+	}
+	levels := []struct {
+		level, target string
+		allowed       bool
+	}{
+		{"baseline", policy.NonRoot, true},
+		{"restricted", policy.NonRoot, true},
+		{"baseline", policy.ReadOnlyRoot, false},
+		{"baseline", "", false},
+		{"privileged", policy.NonRoot, false},
+		{"", policy.NonRoot, false},
+	}
+	for i, tt := range levels {
+		labels := map[string]string{verify.OwnerLabel: "run-1", target: tt.target}
+		if tt.level != "" {
+			labels[enforce] = tt.level
+		}
+		err := create(operator, fmt.Sprintf("level-%d", i), labels)
+		if tt.allowed && err != nil || !tt.allowed && (err == nil || !strings.Contains(err.Error(), notRestricted)) {
+			t.Errorf("level %q for target %q: error = %v, want allowed = %t", tt.level, tt.target, err, tt.allowed)
+		}
 	}
 	if err := create(admin, "admins-are-free", nil); err != nil {
 		t.Errorf("the policy also applies to others: %v", err)

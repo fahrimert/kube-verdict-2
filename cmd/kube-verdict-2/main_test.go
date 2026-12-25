@@ -56,7 +56,7 @@ func TestRunChecksFilesBeforeCreatingACluster(t *testing.T) {
 	if err := os.WriteFile(denied, []byte("spec: {template: {spec: {hostNetwork: true}}}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	good := filepath.Join(manifests, "patch-a.yaml")
+	good, user := filepath.Join(manifests, "patch-a.yaml"), filepath.Join(manifests, "patch-d.yaml")
 	tests := []struct {
 		name    string
 		patches []string
@@ -66,6 +66,9 @@ func TestRunChecksFilesBeforeCreatingACluster(t *testing.T) {
 		{"patch that is not allowed", []string{good, denied}, nil, "not allowed: spec.template.spec.hostNetwork"},
 		{"missing patch file", []string{filepath.Join(dir, "missing.yaml")}, nil, "read patch"},
 		{"same patch twice", []string{good, good}, nil, "two patches are named"},
+		{"user without a target", []string{user}, nil, "not allowed: spec.template.spec.containers[0].securityContext.runAsNonRoot"},
+		{"user with the wrong target", []string{user}, []string{"--policy", "require-ro-rootfs"}, "not allowed"},
+		{"user with the right target", []string{user}, []string{"--policy", "require-run-as-nonroot"}, "check the Kyverno version"},
 		{"unknown policy", []string{good}, []string{"--policy", "mine"}, "choose one of: require-ro-rootfs"},
 		{"policy without Kyverno", []string{good}, []string{"--policy", "require-ro-rootfs"}, "check the Kyverno version"},
 		{"good patch gets as far as Kind", []string{good}, nil, "run kind"},

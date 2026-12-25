@@ -71,8 +71,9 @@ func ParseService(data []byte) (*corev1.Service, error) {
 }
 
 // Build applies a strategic merge patch, written as YAML, to the baseline.
-// The baseline is not modified.
-func Build(baseline *appsv1.Deployment, patch []byte) (*Candidate, error) {
+// The baseline is not modified. The target policy, which may be empty, decides
+// which changes are allowed.
+func Build(baseline *appsv1.Deployment, patch []byte, target string) (*Candidate, error) {
 	// Strict decoding catches misspelled fields, which would otherwise be
 	// dropped silently, and patch directives such as "$patch: delete".
 	if err := decode(patch, &appsv1.Deployment{}); err != nil {
@@ -102,7 +103,7 @@ func Build(baseline *appsv1.Deployment, patch []byte) (*Candidate, error) {
 	if len(changes) == 0 {
 		return nil, ErrNoChange
 	}
-	denied, err := diff(baseline, withoutAllowedChanges(baseline, patched))
+	denied, err := diff(baseline, withoutAllowedChanges(baseline, patched, target))
 	if err != nil {
 		return nil, err
 	}

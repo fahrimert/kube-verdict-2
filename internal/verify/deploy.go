@@ -10,10 +10,25 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/fahrimert/kube-verdict-2/internal/policy"
 )
 
 // OwnerLabel holds the run that a test namespace belongs to.
 const OwnerLabel = "kube-verdict-2.fahrimert.github.io/run"
+
+// targetLabel holds the target policy, which explains the Pod Security level.
+const targetLabel = "kube-verdict-2.fahrimert.github.io/target"
+
+// PodSecurityLevel is the Pod Security Standard that the test namespaces enforce.
+// A workload that runs as root is only let in if that is the finding to fix. Even
+// then, privileged containers and access to the host stay forbidden.
+func PodSecurityLevel(target string) string {
+	if target == policy.NonRoot {
+		return "baseline"
+	}
+	return "restricted"
+}
 
 var (
 	errForeign = errors.New("the namespace belongs to something else")
@@ -59,12 +74,16 @@ func (e Experiment) deploy(ctx context.Context, c Case, podSeen bool) error {
 }
 
 func (e Experiment) createNamespace(ctx context.Context, name string) error {
+	labels := map[string]string{
+		OwnerLabel:                           e.Owner,
+		"app.kubernetes.io/part-of":          "kube-verdict-2",
+		"pod-security.kubernetes.io/enforce": PodSecurityLevel(e.Target),
+	}
+	if e.Target != "" {
+		labels[targetLabel] = e.Target
+	}
 	_, err := e.Client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{
-			OwnerLabel:                           e.Owner,
-			"app.kubernetes.io/part-of":          "kube-verdict-2",
-			"pod-security.kubernetes.io/enforce": "restricted",
-		}},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels},
 	}, metav1.CreateOptions{})
 	if err != nil {
 		return fmt.Errorf("create namespace: %w", err)

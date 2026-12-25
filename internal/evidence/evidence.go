@@ -144,9 +144,18 @@ func (r *Report) Markdown() string {
 		}
 		if pod := c.Details.Pod; pod != nil {
 			line("- Pod: `%s`, phase %s, %d restarts", pod.Name, pod.Phase, pod.Restarts)
-			for _, name := range slices.Sorted(maps.Keys(pod.ImageIDs)) {
-				line("- Image of `%s`: `%s`", name, pod.ImageIDs[name])
+			for _, name := range slices.Sorted(maps.Keys(pod.UserIDs)) {
+				line("- `%s` ran as %s", name, user(pod.UserIDs[name]))
 			}
+			for _, name := range slices.Sorted(maps.Keys(pod.ImageIDs)) {
+				// A container that never started has none.
+				if id := pod.ImageIDs[name]; id != "" {
+					line("- Image of `%s`: `%s`", name, id)
+				}
+			}
+		}
+		if c.Observation.Refused != "" {
+			line("- Not started by Kubernetes: %s", cell(c.Observation.Refused))
 		}
 		if len(c.Details.WritableRootContainers) > 0 {
 			line("- Containers with a writable root filesystem: %s", strings.Join(c.Details.WritableRootContainers, ", "))
@@ -173,6 +182,7 @@ func (r *Report) Markdown() string {
 	line("- Finished: %s", r.FinishedAt.Format(time.RFC3339))
 	line("- Cluster: `%s`", r.Environment.Cluster)
 	line("- Kubernetes: %s", text(r.Environment.KubernetesVersion))
+	line("- Pod Security Standard of the test namespaces: %s", verify.PodSecurityLevel(r.TargetPolicy))
 	if r.Environment.KindVersion != "" {
 		line("- Kind: %s, node image `%s`", r.Environment.KindVersion, r.Environment.NodeImage)
 	}
@@ -229,6 +239,13 @@ func (r *Report) Cases() []verify.CaseResult {
 		}
 	}
 	return cases
+}
+
+func user(id int64) string {
+	if id == 0 {
+		return "root"
+	}
+	return fmt.Sprintf("user %d", id)
 }
 
 func text[T ~string](value T) string {

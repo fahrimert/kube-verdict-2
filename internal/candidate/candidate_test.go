@@ -5,10 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
+
+	"github.com/fahrimert/kube-verdict-2/internal/policy"
 )
 
 const manifests = "../../demo/manifests"
@@ -37,23 +40,38 @@ func podPatch(podSpec string) []byte {
 }
 
 func TestBuildAcceptsDemoPatches(t *testing.T) {
-	const container = "spec.template.spec.containers[0]"
+	const (
+		container = "spec.template.spec.containers[0]"
+		user      = container + ".securityContext.runAsUser"
+		nonRoot   = container + ".securityContext.runAsNonRoot"
+	)
 	tests := []struct {
-		file string
-		want []string
+		baseline, file, target string
+		want                   []string
 	}{
-		{"patch-a.yaml", []string{container + ".securityContext.readOnlyRootFilesystem"}},
-		{"patch-b.yaml", []string{
+		{"baseline.yaml", "patch-a.yaml", "", []string{container + ".securityContext.readOnlyRootFilesystem"}},
+		{"baseline.yaml", "patch-b.yaml", policy.ReadOnlyRoot, []string{
 			container + ".securityContext.readOnlyRootFilesystem",
 			container + ".volumeMounts",
 			"spec.template.spec.volumes",
 		}},
+		{"baseline-root.yaml", "patch-b.yaml", policy.NonRoot, []string{
+			container + ".securityContext.readOnlyRootFilesystem",
+			container + ".volumeMounts",
+			"spec.template.spec.volumes",
+		}},
+		{"baseline-root.yaml", "patch-c.yaml", policy.NonRoot, []string{nonRoot}},
+		{"baseline-root.yaml", "patch-d.yaml", policy.NonRoot, []string{nonRoot, user}},
+		{"baseline-root.yaml", "patch-e.yaml", policy.NonRoot, []string{nonRoot, user, "spec.template.spec.securityContext.runAsUser"}},
 	}
 	for _, tt := range tests {
-		t.Run(tt.file, func(t *testing.T) {
-			baseline := demoBaseline(t)
+		t.Run(tt.file+" "+tt.target, func(t *testing.T) {
+			baseline, err := ParseBaseline(readManifest(t, tt.baseline))
+			if err != nil {
+				t.Fatal(err)
+			}
 			before := baseline.DeepCopy()
-			got, err := Build(baseline, readManifest(t, tt.file))
+			got, err := Build(baseline, readManifest(t, tt.file), tt.target)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -112,7 +130,7 @@ func TestBuildRejectsOtherChanges(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Build(demoBaseline(t), tt.patch)
+			_, err := Build(demoBaseline(t), tt.patch, policy.ReadOnlyRoot)
 			var denied *NotAllowedError
 			if !errors.As(err, &denied) {
 				t.Fatalf("error = %v, want NotAllowedError", err)
@@ -127,14 +145,70 @@ func TestBuildRejectsOtherChanges(t *testing.T) {
 	}
 }
 
+// TestUserChanges allows a patch to choose the user, but only if that is what the
+// run is about, and never to remove a protection.
+func TestUserChanges(t *testing.T) {
+	const (
+		podSecurity = "spec.template.spec.securityContext"
+		security    = "spec.template.spec.containers[0].securityContext"
+	)
+	container := func(fields string) string {
+		return "      containers: [{name: demo, securityContext: {" + fields + "}}]\n"
+	}
+	pod := func(fields string) string { return "      securityContext: {" + fields + "}\n" }
+	tests := []struct{ name, target, patch, denied string }{
+		{"no target", "", container("runAsNonRoot: true"), security + ".runAsNonRoot"},
+		{"other target", policy.ReadOnlyRoot, container("runAsUser: 1000"), security + ".runAsUser"},
+		{"other target, whole Pod", policy.ReadOnlyRoot, pod("runAsUser: 1000"), podSecurity + ".runAsUser"},
+		{"container", policy.NonRoot, container("runAsNonRoot: true, runAsUser: 1000"), ""},
+		{"whole Pod", policy.NonRoot, pod("runAsNonRoot: true, runAsUser: 1000"), ""},
+		{"root by number", policy.NonRoot, container("runAsUser: 0"), ""},
+		{"root allowed again", policy.NonRoot, container("runAsNonRoot: false"), security + ".runAsNonRoot"},
+		{"root allowed again for the Pod", policy.NonRoot, pod("runAsNonRoot: false"), podSecurity + ".runAsNonRoot"},
+		{"user removed", policy.NonRoot, container("runAsUser: null"), security + ".runAsUser"},
+		{"group", policy.NonRoot, container("runAsNonRoot: true, runAsGroup: 0"), security + ".runAsGroup"},
+		{"group for files", policy.NonRoot, pod("fsGroup: 0"), podSecurity + ".fsGroup"},
+		{"privileged", policy.NonRoot, container("runAsUser: 0, privileged: true"), security + ".privileged"},
+		{"capabilities", policy.NonRoot, container("capabilities: {add: [SYS_ADMIN]}"), security + ".capabilities.add"},
+		{"seccomp off", policy.NonRoot, pod("seccompProfile: {type: Unconfined}"), podSecurity + ".seccompProfile.type"},
+		{"host users", policy.NonRoot, "      hostUsers: true\n", "spec.template.spec.hostUsers"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			baseline := demoBaseline(t)
+			user := int64(2000)
+			baseline.Spec.Template.Spec.SecurityContext.RunAsNonRoot = nil
+			if tt.name == "user removed" {
+				baseline.Spec.Template.Spec.Containers[0].SecurityContext.RunAsUser = &user
+			}
+			_, err := Build(baseline, podPatch(tt.patch), tt.target)
+			var denied *NotAllowedError
+			switch {
+			case tt.denied == "" && err != nil:
+				t.Fatal(err)
+			case tt.denied != "" && (!errors.As(err, &denied) || !slices.Equal(denied.Fields, []string{tt.denied})):
+				t.Fatalf("error = %v, want only %s to be denied", err, tt.denied)
+			}
+		})
+	}
+	t.Run("workload without security contexts", func(t *testing.T) {
+		baseline := demoBaseline(t)
+		baseline.Spec.Template.Spec.SecurityContext = nil
+		baseline.Spec.Template.Spec.Containers[0].SecurityContext = nil
+		if _, err := Build(baseline, readManifest(t, "patch-e.yaml"), policy.NonRoot); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 func TestBuildRejectsWeakening(t *testing.T) {
-	hardened, err := Build(demoBaseline(t), readManifest(t, "patch-a.yaml"))
+	hardened, err := Build(demoBaseline(t), readManifest(t, "patch-a.yaml"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	patch := podPatch("      containers: [{name: demo, securityContext: {readOnlyRootFilesystem: false}}]\n")
 	var denied *NotAllowedError
-	if _, err := Build(hardened.Deployment, patch); !errors.As(err, &denied) {
+	if _, err := Build(hardened.Deployment, patch, ""); !errors.As(err, &denied) {
 		t.Fatalf("error = %v, want NotAllowedError", err)
 	}
 }
@@ -142,7 +216,7 @@ func TestBuildRejectsWeakening(t *testing.T) {
 func TestBuildAcceptsContainerWithoutSecurityContext(t *testing.T) {
 	baseline := demoBaseline(t)
 	baseline.Spec.Template.Spec.Containers[0].SecurityContext = nil
-	if _, err := Build(baseline, readManifest(t, "patch-b.yaml")); err != nil {
+	if _, err := Build(baseline, readManifest(t, "patch-b.yaml"), ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -158,14 +232,14 @@ func TestBuildRejectsInvalidPatches(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Build(demoBaseline(t), []byte(tt.patch))
+			_, err := Build(demoBaseline(t), []byte(tt.patch), "")
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error = %v, want it to contain %q", err, tt.want)
 			}
 		})
 	}
 	t.Run("no change", func(t *testing.T) {
-		if _, err := Build(demoBaseline(t), []byte("spec: {replicas: 1}\n")); !errors.Is(err, ErrNoChange) {
+		if _, err := Build(demoBaseline(t), []byte("spec: {replicas: 1}\n"), ""); !errors.Is(err, ErrNoChange) {
 			t.Fatalf("error = %v, want ErrNoChange", err)
 		}
 	})

@@ -28,6 +28,7 @@ func TestDecideCandidate(t *testing.T) {
 		{"segmentation fault", with(goodCandidate, func(o *Observation) { o.ExitCode = 139 }), Fail},
 		{"wrong smoke answer", with(goodCandidate, func(o *Observation) { o.Smoke = Failed }), Fail},
 		{"finding still present", with(goodCandidate, func(o *Observation) { o.Security = Failed }), Fail},
+		{"not allowed to start", Observation{Applied: Passed, Security: Passed, Refused: "would run as root", Ready: Failed}, Fail},
 		{"image could not be pulled", Observation{InfraError: "ErrImageNeverPull"}, Inconclusive},
 		{"infrastructure error next to a crash", with(goodCandidate, func(o *Observation) { o.InfraError = "API unreachable"; o.ExitCode = 1 }), Inconclusive},
 		{"patch not confirmed", with(goodCandidate, func(o *Observation) { o.Applied = Unknown }), Inconclusive},
@@ -62,7 +63,9 @@ func observations() []Observation {
 					for _, smoke := range results {
 						for _, code := range []int32{0, 1, 128, 137, 143} {
 							for _, violations := range [][]string{nil, {"other"}} {
-								all = append(all, Observation{infra, applied, security, violations, ready, code, smoke})
+								for _, refused := range []string{"", "would run as root"} {
+									all = append(all, Observation{infra, applied, security, violations, refused, ready, code, smoke})
+								}
 							}
 						}
 					}

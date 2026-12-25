@@ -1,0 +1,9 @@
+# Candidate D, for baseline-root.yaml: forbids root and names another user.
+spec:
+  template:
+    spec:
+      containers:
+        - name: demo
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532

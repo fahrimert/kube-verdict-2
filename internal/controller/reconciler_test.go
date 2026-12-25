@@ -38,7 +38,7 @@ import (
 const (
 	testInterval = time.Millisecond
 	sandboxID    = "test-sandbox"
-	target       = "require-ro-rootfs"
+	target       = policy.ReadOnlyRoot
 )
 
 var (

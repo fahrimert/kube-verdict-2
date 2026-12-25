@@ -26,6 +26,10 @@ const (
 	// format were tested with.
 	KyvernoVersion = "v1.20.0"
 
+	// ReadOnlyRoot and NonRoot are the policies that can be a target.
+	ReadOnlyRoot = "require-ro-rootfs"
+	NonRoot      = "require-run-as-nonroot"
+
 	callTimeout    = 30 * time.Second
 	maxReportBytes = 4 << 20
 	maxErrorBytes  = 500
@@ -35,7 +39,7 @@ const (
 var policyFiles embed.FS
 
 // targets are the policies that an allowed patch can satisfy.
-var targets = []string{"require-ro-rootfs"}
+var targets = []string{ReadOnlyRoot, NonRoot}
 
 // CheckTarget refuses a policy that no patch could be verified against.
 func CheckTarget(name string) error {
