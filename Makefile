@@ -1,10 +1,13 @@
-KIND_VERSION := v0.33.0
-LINT_VERSION := 2.16.0
+KIND_VERSION    := v0.33.0
+LINT_VERSION    := 2.16.0
+KYVERNO_VERSION := v1.20.0
 CONTROLLER_GEN_VERSION := v0.22.0
 SETUP_ENVTEST_VERSION  := v0.25.3
 ENVTEST_K8S_VERSION    := 1.36.2
-LINT_SHA256  := 9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
-LINT_NAME    := golangci-lint-$(LINT_VERSION)-linux-amd64
+LINT_SHA256    := 9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
+KYVERNO_SHA256 := 06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2
+KYVERNO_TAR    := kyverno-cli_$(KYVERNO_VERSION)_linux_x86_64.tar.gz
+LINT_NAME      := golangci-lint-$(LINT_VERSION)-linux-amd64
 DEMO_IMAGE   := kube-verdict-2/demo:dev
 OPERATOR_IMAGE := kube-verdict-2/operator:dev
 MANIFESTS    := demo/manifests
@@ -22,6 +25,10 @@ tools: ## Install pinned tools into ./bin
 	echo "$(LINT_SHA256)  bin/lint.tar.gz" | sha256sum -c -
 	tar -xzf bin/lint.tar.gz -C bin --strip-components=1 $(LINT_NAME)/golangci-lint
 	rm bin/lint.tar.gz
+	curl -sSfL -o bin/kyverno.tar.gz https://github.com/kyverno/kyverno/releases/download/$(KYVERNO_VERSION)/$(KYVERNO_TAR)
+	echo "$(KYVERNO_SHA256)  bin/kyverno.tar.gz" | sha256sum -c -
+	tar -xzf bin/kyverno.tar.gz -C bin kyverno
+	rm bin/kyverno.tar.gz
 
 generate: ## Generate API code and the CRD from the Go types
 	bin/controller-gen object crd paths=./api/... output:crd:dir=config/crd
@@ -29,13 +36,13 @@ generate: ## Generate API code and the CRD from the Go types
 build: ## Build the CLI and the operator
 	go build -trimpath -o bin/ ./cmd/...
 
-check: generate ## Formatting, vet, unit tests and tests against a local API server
+check: generate ## Formatting, vet, unit tests, and tests against Kyverno and a local API server
 	@test -z "$$(gofmt -l api cmd internal demo test)" || { gofmt -l api cmd internal demo test; exit 1; }
-	go vet -tags e2e,envtest ./...
-	KUBEBUILDER_ASSETS="$$(bin/setup-envtest use $(ENVTEST_K8S_VERSION) --bin-dir "$(CURDIR)/bin/envtest" --installed-only --print path)" go test -race -tags envtest ./...
+	go vet -tags e2e,envtest,kyverno ./...
+	KUBEBUILDER_ASSETS="$$(bin/setup-envtest use $(ENVTEST_K8S_VERSION) --bin-dir "$(CURDIR)/bin/envtest" --installed-only --print path)" go test -race -tags envtest,kyverno ./...
 
 lint: ## Static analysis
-	bin/golangci-lint run --build-tags e2e,envtest ./...
+	bin/golangci-lint run --build-tags e2e,envtest,kyverno ./...
 
 e2e: build demo-image operator-image ## Test against real Kind clusters, at most three at a time
 	$(MAKE) --jobs=2 --output-sync=target --keep-going e2e-cli e2e-operator

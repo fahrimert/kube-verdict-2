@@ -9,6 +9,8 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes"
+
+	"github.com/fahrimert/kube-verdict-2/internal/policy"
 )
 
 const namespacePrefix = "kube-verdict-2-"
@@ -24,6 +26,12 @@ type Experiment struct {
 	Service *corev1.Service
 	// Smoke asks the application in a namespace to do real work.
 	Smoke func(ctx context.Context, namespace string) SmokeResult
+	// Target names the policy that the candidates are meant to satisfy. If it is
+	// empty, the built-in check for readOnlyRootFilesystem is the target and no
+	// policy is evaluated.
+	Target string
+	// Policies evaluates every policy for a live Pod. It is needed with Target.
+	Policies func(ctx context.Context, pod *corev1.Pod) ([]policy.Finding, error)
 	// CaseTimeout limits one case, from creating it to the smoke test.
 	CaseTimeout time.Duration
 	// PollInterval is the pause between two looks at the Pod.

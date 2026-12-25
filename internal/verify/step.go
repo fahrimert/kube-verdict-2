@@ -30,7 +30,11 @@ func (e Experiment) Step(ctx context.Context, c Case, result *CaseResult) bool {
 	if result.StartedAt.IsZero() {
 		*result = CaseResult{Name: c.Name, Namespace: c.Namespace, StartedAt: time.Now().UTC()}
 	}
-	if !e.advance(ctx, c, result) {
+	pod, done := e.advance(ctx, c, result)
+	if !done {
+		return false
+	}
+	if e.Target != "" && pod != nil && result.Observation.InfraError == "" && !e.checkPolicies(ctx, result, pod) {
 		return false
 	}
 	e.collect(ctx, result)
@@ -38,7 +42,9 @@ func (e Experiment) Step(ctx context.Context, c Case, result *CaseResult) bool {
 	return true
 }
 
-func (e Experiment) advance(ctx context.Context, c Case, result *CaseResult) bool {
+// advance reports whether nothing is left to wait for, and returns the Pod that
+// the observation is about. It is nil if there is none.
+func (e Experiment) advance(ctx context.Context, c Case, result *CaseResult) (*corev1.Pod, bool) {
 	ctx, cancel := context.WithTimeout(ctx, stepTimeout)
 	defer cancel()
 	expired := time.Since(result.StartedAt) >= e.CaseTimeout
@@ -48,27 +54,59 @@ func (e Experiment) advance(ctx context.Context, c Case, result *CaseResult) boo
 	if err != nil {
 		// Most API errors pass, so they only count once time is up.
 		if !expired && !isPermanent(err) {
-			return false
+			return nil, false
 		}
 		observation.InfraError = err.Error()
-		return true
+		return nil, true
 	}
 	if pod != nil {
 		if reason := waitingReason(pod); slices.Contains(hopelessReasons, reason) {
 			observation.InfraError = "container cannot start: " + reason
-			return true
+			return pod, true
 		}
 		if observation.ExitCode != 0 {
-			return true
+			return pod, true
 		}
 		if observation.Ready == Passed {
-			return e.trySmoke(ctx, c, result) || expired
+			latest, final := e.trySmoke(ctx, c, result)
+			if latest != nil {
+				pod = latest
+			}
+			return pod, final || expired
 		}
 	}
 	if !expired {
-		return false
+		return pod, false
 	}
 	observation.InfraError = e.timeoutProblem(ctx, c, pod)
+	return pod, true
+}
+
+// checkPolicies records which policies the live Pod violates. All cases of an
+// experiment are asked the same questions, so their answers can be compared. It
+// returns false, and records nothing, if the caller was stopped meanwhile.
+func (e Experiment) checkPolicies(ctx context.Context, result *CaseResult, pod *corev1.Pod) bool {
+	observation := &result.Observation
+	findings, err := e.Policies(ctx, pod)
+	if ctx.Err() != nil {
+		return false
+	}
+	if err != nil {
+		observation.InfraError = "policy check: " + err.Error()
+		return true
+	}
+	for _, finding := range findings {
+		if finding.Policy == e.Target {
+			observation.Security = passedIf(!finding.Violated)
+		}
+		if finding.Violated {
+			observation.Violations = append(observation.Violations, finding.Policy)
+			result.Details.Violations = append(result.Details.Violations, finding)
+		}
+	}
+	if observation.Security == Unknown {
+		observation.InfraError = "policy check: no result for " + e.Target
+	}
 	return true
 }
 
@@ -82,13 +120,14 @@ func (e Experiment) look(ctx context.Context, c Case, result *CaseResult) (*core
 	if err != nil {
 		return nil, fmt.Errorf("read the Pod: %w", err)
 	}
-	record(result, c.Deployment.Spec.Template.Spec, pod)
+	e.record(result, c.Deployment.Spec.Template.Spec, pod)
 	return pod, nil
 }
 
 // trySmoke runs the smoke test once and reports whether the result is final. A
-// wrong answer is final. No answer is not, until smokeTimeout has passed.
-func (e Experiment) trySmoke(ctx context.Context, c Case, result *CaseResult) bool {
+// wrong answer is final. No answer is not, until smokeTimeout has passed. It
+// returns the Pod as it was after the test, or nil if it could not be read.
+func (e Experiment) trySmoke(ctx context.Context, c Case, result *CaseResult) (*corev1.Pod, bool) {
 	if result.ReadyAt.IsZero() {
 		result.ReadyAt = time.Now().UTC()
 	}
@@ -99,15 +138,15 @@ func (e Experiment) trySmoke(ctx context.Context, c Case, result *CaseResult) bo
 	// Look again: the application may have crashed while it was answering.
 	pod, err := e.latestPod(ctx, c)
 	if err != nil {
-		return false
+		return nil, false
 	}
 	if pod == nil {
 		result.Observation.InfraError = "the Pod disappeared during the smoke test"
-		return true
+		return nil, true
 	}
-	record(result, c.Deployment.Spec.Template.Spec, pod)
+	e.record(result, c.Deployment.Spec.Template.Spec, pod)
 	result.Observation.Smoke, result.Details.Smoke = smoke.Result, smoke.Detail
-	return smoke.Result != Unknown || result.Observation.ExitCode != 0 || time.Since(result.ReadyAt) >= smokeTimeout
+	return pod, smoke.Result != Unknown || result.Observation.ExitCode != 0 || time.Since(result.ReadyAt) >= smokeTimeout
 }
 
 // isPermanent reports errors that trying again cannot fix.

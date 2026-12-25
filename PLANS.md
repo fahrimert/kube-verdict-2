@@ -1,7 +1,7 @@
 KubeVerdict — Proje planı
 Repo: kube-verdict-2
 Çalışma adı: KubeVerdict (Kanıtlı Yama, önceki çalışma adı PatchProof)
-Durum: 25 Aralık 2026 — M0, M1 ve M2 tamamlandı. readOnlyRootFilesystem yamaları iki yolla denenebiliyor: terminalden kube-verdict-2 run ile, veya make install ile kurulan operatöre ValidationRun kaydı vererek. Her ikisi de yalnızca yerel Kind cluster'larında çalışır. M3 (Kyverno) planı onaylandı (bölüm 10) ve adım 1 tamamlandı; ürün kodu henüz değişmedi.
+Durum: 25 Aralık 2026 — M0, M1 ve M2 tamamlandı. readOnlyRootFilesystem yamaları iki yolla denenebiliyor: terminalden kube-verdict-2 run ile, veya make install ile kurulan operatöre ValidationRun kaydı vererek. Her ikisi de yalnızca yerel Kind cluster'larında çalışır. M3 (Kyverno) sürüyor (bölüm 10): adım 1 ve 2 tamamlandı. Kyverno sonucunu okuyan kod ve karar kuralları hazır ve testli, ama komuta ve operatöre henüz bağlı değil; kullanıcı açısından davranış değişmedi.
 Çalışma biçimi: Bir milestone planla → Mert onaylasın → uygula ve test et → sonuçları yaz → dur.
 Don't trust the patch. Trust the evidence.
 
@@ -127,7 +127,8 @@ Tarih	Durum	Karar / kanıt
 2026-12-25	M2 adım 5	Operatör senaryoları otomatik teste çevrildi (test/e2e/operator_test.go), tek kurulum üzerinde: A=FAIL ve B=PASS (kubectl ile), olmayan image, deney ortasında silinen kayıt, öldürülen operatör, kapanan deney cluster'ı, işaretsiz cluster. Kesinti testleri, olay deney bitmeden gerçekleşmediyse geçmek yerine hata verir. make e2e, CLI ve operatör testlerini aynı anda, en fazla üç cluster ile çalıştırır ve kullanıcının kendi kurulumuyla çakışmaz. README komutları temiz bir kopyada doğrulandı. Testler iki sorun buldu, ikisi de düzeltildi ve gerçek cluster'da ölçüldü: (1) sürekli çöken container'ın logu silinmişse kubelet'in hata cümlesi rapora log diye giriyordu (kararlar doğruydu; önce 24 raporun 3'ü, sonra 40'ın 0'ı); (2) operatör saniyede 5 istekle sınırlı olduğu için aynı anda verilen 40 deney 231 saniye sürüyordu, sınır yükseltilince 33 saniye. M2 kabul ölçütleri karşılandı.
 2026-12-25	M3 planı	Kyverno'nun güncel durumu resmi kaynaklardan incelendi ve plan bölüm 10'a yazıldı. Kod yok, hiçbir araç indirilmedi, onay bekliyor.
 2026-12-25	M3 adım 1	Mert planı ve CLI kullanımını onayladı. Kyverno CLI v1.20.0 resmi checksum ile doğrulanıp denendi; karar değişmedi. Gerçek demo Pod'larında 20 politika: baseline yalnızca require-ro-rootfs'tan fail, A ve B tamamı pass. Elle değiştirilmiş Pod tanımlarında C, D ve E için beklenen politika sonuçları çıktı (uygulamanın davranışı adım 4'te ölçülecek). İnternetsiz, salt okunur diskli, yetkisiz ve root olmayan bir container'da 1-3 saniyede aynı sonucu verdi. Pod tanımı stdin'den verilebiliyor, geçici dosya gerekmiyor. Tuzak: politika veya Pod dosyası boş ya da eksikse CLI boş çıktı ve çıkış kodu 0 verebiliyor; çıkış kodu 1 ise hem bulgu hem hata demek. Bu yüzden çıkış koduna güvenilmez: beklenen her politikanın, doğru Pod UID'si için sonucu yoksa karar INCONCLUSIVE olur. Cluster'a kurulu Kyverno ile karşılaştırma yapılmadı.
-Bir sonraki iş: M3 adım 2 (Kyverno sonucunu okuyan kod ve yeni karar kuralları). Her adım tek satırlık bir commit ile kapanır.
+2026-12-25	M3 adım 2	Kyverno'nun cevabını okuyan paket (internal/policy) ve yeni karar kuralları yazıldı. 20 politika kyverno/policies deposunun sabit commit'inden birebir alındı. Rapor yalnızca her politikanın, doğru Pod için, tek ve net bir cevabı varsa kabul ediliyor; 21 bozuk cevap türü testte hata veriyor ve karar INCONCLUSIVE oluyor. Gerçek CLI, demo manifestlerinden ve elle değiştirilmiş halinden üretilen 7 Pod tanımında beklenen bulguları verdi. CLI'a kubeconfig ve ortam değişkenleri verilmiyor. Kodda bilerek bozulan 11 kuralın hepsini testler yakaladı. make check, make lint ve make e2e geçti. Hedef politika henüz komuttan veya ValidationRun'dan seçilemiyor; yeni kurallar bu yüzden gerçek cluster'da uçtan uca denenmedi (adım 3 ve 5).
+Bir sonraki iş: M3 adım 3 (hedef politika seçimi, bulguların status ve raporda görünmesi, Kyverno'nun operatör image'ına eklenmesi). Her adım tek satırlık bir commit ile kapanır.
 
 7. Ortam bulguları (2026-12-22, salt okunur)
 - Ubuntu 24.04, 16 çekirdek, 30 GB RAM (22 GB kullanılabilir), 24 GB boş disk (%88 dolu). Docker verisi ayrı bir bölümde (/mnt/data, 14 GB boş). Tek node'lu Kind için yeterli; iki disk de izlenmeli.
@@ -235,7 +236,7 @@ Riskler:
 - Deney cluster'ı kalıcı olarak yok olursa finalizer kaydın silinmesini bekletir. Çıkış yolu: CleanedUp koşulundaki mesaj nedeni ve elle kaldırılacak finalizer'ı söyler; operatör kendiliğinden vazgeçmez.
 - Kapsam dışı: Helm paketi, uzak cluster'lar, Kyverno, AI.
 
-10. M3 uygulama planı (onaylandı 2026-12-25, adım 1 tamamlandı)
+10. M3 uygulama planı (onaylandı 2026-12-25, adım 1 ve 2 tamamlandı)
 Hedef: Güvenlik sorununu bizim yazdığımız tek kontrol yerine Kyverno bulsun. KubeVerdict de yamanın iki şeyi yaptığını kanıtlasın: seçilen Kyverno bulgusu gerçekten kapandı ve yama yeni bir bulgu açmadı. Uygulamanın hâlâ çalıştığı bugünkü gibi ölçülür.
 
 Bugün ve M3 sonrası:
@@ -268,8 +269,8 @@ Politikalar: kyverno/policies deposundan tek bir commit'e sabitlenmiş, repo iç
 
 Adımlar:
 - [x] 1. En riskli nokta: Kyverno CLI'ı operatör Pod'unun koşullarında dene (salt okunur disk, bellek sınırı, internetsiz). Doğru sonuç veriyor mu, süresi ve belleği ne kadar ölç. Ürün kodu yok.
-- [ ] 2. Kyverno sonucunu okuyup sadeleştiren kod ve yeni karar kuralları; birim testleri.
-- [ ] 3. Terminal komutuna ve ValidationRun'a hedef politika seçimi; bulguların status'ta ve raporda görünmesi; operatör image'ına CLI'ın eklenmesi.
+- [x] 2. Kyverno sonucunu okuyup sadeleştiren kod (internal/policy) ve yeni karar kuralları (internal/verify); birim testleri ve gerçek CLI ile testler. make tools artık Kyverno CLI'ı da checksum doğrulayarak indiriyor.
+- [ ] 3. Terminal komutuna ve ValidationRun'a hedef politika seçimi; bulguların status'ta ve raporda görünmesi; operatör image'ına CLI'ın eklenmesi. Adım 2'den kalan iki şart: status, ihlal edilen politikaların listesini de saklamalı (yoksa baseline'daki eski bulgular yeni sanılır); baseline ile aday farklı Kyverno veya politika sürümüyle değerlendirildiyse (deney ortasında operatör güncellemesi) karar INCONCLUSIVE olmalı.
 - [ ] 4. runAsNonRoot vakası: demo sürümü, izinli yama alanlarının genişletilmesi, C, D ve E yamaları.
 - [ ] 5. Uçtan uca testler ve README.
 

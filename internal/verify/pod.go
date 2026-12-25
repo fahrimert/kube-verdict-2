@@ -11,9 +11,9 @@ import (
 // hopelessReasons are waiting reasons that do not go away by waiting longer.
 var hopelessReasons = []string{"ErrImageNeverPull", "InvalidImageName"}
 
-// record fills in everything the live Pod shows. The smoke result is not part
-// of it.
-func record(result *CaseResult, intended corev1.PodSpec, pod *corev1.Pod) {
+// record fills in everything the live Pod shows by itself. The smoke test and
+// the policies are not part of it.
+func (e Experiment) record(result *CaseResult, intended corev1.PodSpec, pod *corev1.Pod) {
 	if pod == nil {
 		return
 	}
@@ -32,7 +32,9 @@ func record(result *CaseResult, intended corev1.PodSpec, pod *corev1.Pod) {
 	details.MissingFields = missing
 
 	details.WritableRootContainers = check.WritableRootContainers(pod.Spec)
-	observation.Security = passedIf(len(details.WritableRootContainers) == 0)
+	if e.Target == "" {
+		observation.Security = passedIf(len(details.WritableRootContainers) == 0)
+	}
 	observation.Ready = passedIf(isReady(pod))
 	observation.ExitCode = exitCode(pod)
 }

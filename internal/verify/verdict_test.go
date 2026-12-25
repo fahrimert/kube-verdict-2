@@ -1,6 +1,10 @@
 package verify
 
-import "testing"
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
 
 var (
 	healthyBaseline = Observation{Applied: Passed, Security: Failed, Ready: Passed, Smoke: Passed}
@@ -57,7 +61,9 @@ func observations() []Observation {
 				for _, ready := range results {
 					for _, smoke := range results {
 						for _, code := range []int32{0, 1, 128, 137, 143} {
-							all = append(all, Observation{infra, applied, security, ready, code, smoke})
+							for _, violations := range [][]string{nil, {"other"}} {
+								all = append(all, Observation{infra, applied, security, violations, ready, code, smoke})
+							}
 						}
 					}
 				}
@@ -70,7 +76,7 @@ func observations() []Observation {
 func TestOnlyOneCombinationPasses(t *testing.T) {
 	for _, candidate := range observations() {
 		got := Decide(healthyBaseline, candidate)
-		if (got.Verdict == Pass) != (candidate == goodCandidate) {
+		if (got.Verdict == Pass) != reflect.DeepEqual(candidate, goodCandidate) {
 			t.Errorf("%+v: verdict = %s", candidate, got.Verdict)
 		}
 	}
@@ -79,7 +85,8 @@ func TestOnlyOneCombinationPasses(t *testing.T) {
 func TestUnusableBaselineIsAlwaysInconclusive(t *testing.T) {
 	usable := 0
 	for _, baseline := range observations() {
-		if baseline == healthyBaseline {
+		// A second finding does not make a baseline useless.
+		if baseline.Violations = nil; reflect.DeepEqual(baseline, healthyBaseline) {
 			usable++
 			continue
 		}
@@ -89,7 +96,42 @@ func TestUnusableBaselineIsAlwaysInconclusive(t *testing.T) {
 			}
 		}
 	}
-	if usable != 1 {
-		t.Fatalf("usable baselines = %d, want 1", usable)
+	if usable != 2 {
+		t.Fatalf("usable baselines = %d, want 2", usable)
+	}
+}
+
+// TestDecideByPolicies compares the violated policies of both cases. The target
+// is "ro", which the baseline always violates.
+func TestDecideByPolicies(t *testing.T) {
+	tests := []struct {
+		name                string
+		baseline, candidate []string
+		change              func(*Observation)
+		want                Verdict
+		reason              string
+	}{
+		{"target fixed", []string{"ro"}, nil, nil, Pass, "fixed"},
+		{"older finding stays", []string{"old", "ro"}, []string{"old"}, nil, Pass, "fixed"},
+		{"older finding is fixed too", []string{"old", "ro"}, nil, nil, Pass, "fixed"},
+		{"target still violated", []string{"ro"}, []string{"ro"}, func(o *Observation) { o.Security = Failed }, Fail, "still present"},
+		{"new finding", []string{"ro"}, []string{"root"}, nil, Fail, "new finding: root"},
+		{"new next to older findings", []string{"old", "ro"}, []string{"caps", "old", "root"}, nil, Fail, "new finding: caps, root"},
+		{"new finding and a kill", []string{"ro"}, []string{"root"}, func(o *Observation) { o.ExitCode = 137 }, Fail, "new finding: root"},
+		{"fixed but crashes", []string{"ro"}, nil, func(o *Observation) { o.ExitCode = 1 }, Fail, "code 1"},
+		{"no answer for the target", []string{"ro"}, []string{"root"}, func(o *Observation) { o.Security = Unknown }, Inconclusive, "no result"},
+		{"policy check failed", []string{"ro"}, nil, func(o *Observation) { o.InfraError = "policy check: timeout" }, Inconclusive, "timeout"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			baseline := with(healthyBaseline, func(o *Observation) { o.Violations = tt.baseline })
+			candidate := with(goodCandidate, func(o *Observation) { o.Violations = tt.candidate })
+			if tt.change != nil {
+				tt.change(&candidate)
+			}
+			if got := Decide(baseline, candidate); got.Verdict != tt.want || !strings.Contains(got.Reason, tt.reason) {
+				t.Fatalf("got %s: %s; want %s with %q", got.Verdict, got.Reason, tt.want, tt.reason)
+			}
+		})
 	}
 }

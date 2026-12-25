@@ -10,6 +10,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/fahrimert/kube-verdict-2/internal/policy"
 )
 
 const (
@@ -29,12 +31,13 @@ const (
 // Details explains an observation to a human reader. It never influences a
 // verdict.
 type Details struct {
-	Pod                    *PodSummary `json:"pod,omitempty"`
-	WritableRootContainers []string    `json:"writableRootContainers,omitempty"`
-	MissingFields          []string    `json:"missingFields,omitempty"`
-	Smoke                  string      `json:"smoke,omitempty"`
-	Logs                   []Log       `json:"logs,omitempty"`
-	Events                 []string    `json:"events,omitempty"`
+	Pod                    *PodSummary      `json:"pod,omitempty"`
+	WritableRootContainers []string         `json:"writableRootContainers,omitempty"`
+	Violations             []policy.Finding `json:"violations,omitempty"`
+	MissingFields          []string         `json:"missingFields,omitempty"`
+	Smoke                  string           `json:"smoke,omitempty"`
+	Logs                   []Log            `json:"logs,omitempty"`
+	Events                 []string         `json:"events,omitempty"`
 }
 
 // PodSummary is the part of the Pod status worth keeping.

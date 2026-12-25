@@ -1,0 +1,99 @@
+//go:build kyverno
+
+package policy
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/fahrimert/kube-verdict-2/internal/candidate"
+)
+
+const demo = "../../demo/manifests/"
+
+// demoPod is the Pod that a Deployment with the given patch leads to.
+func demoPod(t *testing.T, patch string) *corev1.Pod {
+	t.Helper()
+	data, err := os.ReadFile(demo + "baseline.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deployment, err := candidate.ParseBaseline(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if patch != "" {
+		if data, err = os.ReadFile(demo + patch); err != nil {
+			t.Fatal(err)
+		}
+		built, err := candidate.Build(deployment, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		deployment = built.Deployment
+	}
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "demo-1", Namespace: "test", UID: "uid-1"},
+		Spec:       deployment.Spec.Template.Spec,
+	}
+}
+
+// TestRealKyverno asks the pinned CLI. It shows that the policies, the CLI and
+// our reading of its report belong together.
+func TestRealKyverno(t *testing.T) {
+	binary, err := filepath.Abs("../../bin/kyverno")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := NewKyverno(t.Context(), binary, filepath.Join(t.TempDir(), "policies"))
+	if err != nil {
+		t.Fatalf("%v (run \"make tools\" first)", err)
+	}
+	changed := func(patch string, change func(*corev1.PodSpec)) *corev1.Pod {
+		pod := demoPod(t, patch)
+		change(&pod.Spec)
+		return pod
+	}
+	root, yes := int64(0), true
+	tests := []struct {
+		name string
+		pod  *corev1.Pod
+		want []string
+	}{
+		{"baseline", demoPod(t, ""), []string{"require-ro-rootfs"}},
+		{"patch A", demoPod(t, "patch-a.yaml"), nil},
+		{"patch B", demoPod(t, "patch-b.yaml"), nil},
+		{"root is not ruled out", changed("", func(s *corev1.PodSpec) { s.SecurityContext.RunAsNonRoot = nil }),
+			[]string{"require-ro-rootfs", "require-run-as-nonroot"}},
+		{"patch that switches to root", changed("patch-b.yaml", func(s *corev1.PodSpec) { s.SecurityContext.RunAsUser = &root }),
+			[]string{"require-run-as-non-root-user"}},
+		{"privileged", changed("patch-b.yaml", func(s *corev1.PodSpec) { s.Containers[0].SecurityContext.Privileged = &yes }),
+			[]string{"disallow-privileged-containers"}},
+		{"host path", changed("patch-b.yaml", func(s *corev1.PodSpec) {
+			s.Volumes[0].VolumeSource = corev1.VolumeSource{HostPath: &corev1.HostPathVolumeSource{Path: "/"}}
+		}), []string{"disallow-host-path", "restrict-volume-types"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			findings, err := k.Evaluate(t.Context(), tt.pod)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var violated []string
+			for _, finding := range findings {
+				if finding.Violated {
+					violated = append(violated, finding.Policy)
+				}
+			}
+			if !slices.Equal(violated, tt.want) {
+				t.Errorf("violated = %v, want %v", violated, tt.want)
+			}
+		})
+	}
+}

@@ -127,7 +127,7 @@ The [samples](demo/validationruns) show how to write your own. Load your image w
 ## Development
 
 ```bash
-make check   # formatting, vet, unit tests and API tests with the race detector
+make check   # formatting, vet, unit tests, API and Kyverno tests with the race detector
 make lint    # static analysis
 make e2e     # tests against real Kind clusters, about three minutes
 ```

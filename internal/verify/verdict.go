@@ -1,7 +1,11 @@
 // Package verify decides what an experiment's observations prove.
 package verify
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
 
 // Verdict is the outcome for one candidate. It only covers the checks that ran
 // under the recorded test conditions.
@@ -54,6 +58,10 @@ type Observation struct {
 	Applied Result `json:"applied"`
 	// Security tells whether the live Pod passes the target security check.
 	Security Result `json:"security"`
+	// Violations names every policy that the live Pod violates. It is only
+	// complete if Security has a result, and always empty without a target
+	// policy.
+	Violations []string `json:"violations,omitempty"`
 	// Ready tells whether the Pod became ready in time.
 	Ready Result `json:"ready"`
 	// ExitCode is the last non-zero container exit code, or 0 if none was seen.
@@ -107,6 +115,8 @@ func Decide(baseline, candidate Observation) Decision {
 		return Decision{Fail, "the security finding is still present"}
 	case candidate.Security != Passed:
 		return Decision{Inconclusive, "the security check has no result"}
+	case len(newViolations(baseline, candidate)) > 0:
+		return Decision{Fail, "the patch causes a new finding: " + strings.Join(newViolations(baseline, candidate), ", ")}
 	case stoppedFromOutside(candidate.ExitCode):
 		return Decision{Inconclusive, fmt.Sprintf("a container ended with code %d, which does not show who caused it", candidate.ExitCode)}
 	case candidate.ExitCode != 0:
@@ -119,6 +129,18 @@ func Decide(baseline, candidate Observation) Decision {
 		return Decision{Inconclusive, "the smoke test has no result"}
 	}
 	return Decision{Pass, "the finding is fixed and the application passed every check that ran"}
+}
+
+// newViolations returns the policies that only the candidate violates. The ones
+// that the baseline violates too are not the patch's fault.
+func newViolations(baseline, candidate Observation) []string {
+	var added []string
+	for _, policy := range candidate.Violations {
+		if !slices.Contains(baseline.Violations, policy) {
+			added = append(added, policy)
+		}
+	}
+	return added
 }
 
 // stoppedFromOutside reports exit codes that do not point at the application:

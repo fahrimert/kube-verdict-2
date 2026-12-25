@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -71,7 +72,7 @@ func TestStepContinuesAfterRestart(t *testing.T) {
 	if steps < 3 {
 		t.Errorf("finished in %d steps, so nothing was continued", steps)
 	}
-	if want := (Observation{Applied: Passed, Security: Passed, Ready: Passed, Smoke: Passed}); result.Observation != want {
+	if want := (Observation{Applied: Passed, Security: Passed, Ready: Passed, Smoke: Passed}); !reflect.DeepEqual(result.Observation, want) {
 		t.Errorf("observation = %+v, want %+v", result.Observation, want)
 	}
 	if got := created(experiment, "deployments"); got != 1 {
