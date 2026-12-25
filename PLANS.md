@@ -1,7 +1,7 @@
 KubeVerdict — Proje planı
 Repo: kube-verdict-2
 Çalışma adı: KubeVerdict (Kanıtlı Yama, önceki çalışma adı PatchProof)
-Durum: 25 Aralık 2026 — M0, M1 ve M2 tamamlandı. readOnlyRootFilesystem yamaları iki yolla denenebiliyor: terminalden kube-verdict-2 run ile, veya make install ile kurulan operatöre ValidationRun kaydı vererek. Her ikisi de yalnızca yerel Kind cluster'larında çalışır. M3 planlanmadı, onay bekliyor.
+Durum: 25 Aralık 2026 — M0, M1 ve M2 tamamlandı. readOnlyRootFilesystem yamaları iki yolla denenebiliyor: terminalden kube-verdict-2 run ile, veya make install ile kurulan operatöre ValidationRun kaydı vererek. Her ikisi de yalnızca yerel Kind cluster'larında çalışır. M3 planı bölüm 10'da, onay bekliyor.
 Çalışma biçimi: Bir milestone planla → Mert onaylasın → uygula ve test et → sonuçları yaz → dur.
 Don't trust the patch. Trust the evidence.
 
@@ -73,7 +73,7 @@ M2 — Kubernetes operatörü (tamamlandı, 2026-12-25; ayrıntılı plan: böl�
 - [x] Deneme kimliği, idempotency, retry/timeout, yarım kalan çalışmanın yeniden başlatılması ve finalizer/temizlik planı.
 - [x] İlk doğrulama çekirdeğini operatör üzerinden tetikle. Gereksiz ayrı servis oluşturma; shell/Docker yetkisini controller'a verme.
 Çıkış kriteri: Bir CR oluşturarak aynı başarısız ve başarılı deneyler tekrar edilebiliyor; controller restart/reconcile durumunda çift deney oluşturmuyor; testler ve kubectl get/describe ile sonuç görülebiliyor.
-M3 — Policy entegrasyonu
+M3 — Policy entegrasyonu (plan: bölüm 10, onay bekliyor)
 - [ ] Kyverno bulgularını normalleştir; ilk etapta yalnız seçili policy ve Deployment.
 - [ ] Hedef ihlalin gerçekten giderildiğini, yeni yasaklı ayar gelmediğini doğrula.
 - [ ] Tekrarlanabilir farklı güvenlik konfigürasyonu vakaları ekle.
@@ -125,7 +125,8 @@ Tarih	Durum	Karar / kanıt
 2026-12-24	M2 adım 3	Operatör yazıldı (cmd/kube-verdict-2-operator, internal/controller). Her aşama, işi başlamadan status'a yazılır; operatör ölürse oradan devam eder. Testler gerçek API server ve taklit edilen bir deney cluster'ı kullanıyor; bir deneydeki 21 yazmanın her birinden hemen önce operatör öldürüldü, sonuç hiç değişmedi ve her koşul bir kez kuruldu. Ayrıca iki geçici Kind cluster'ında elle denendi (operatör yerel süreç olarak): A=FAIL, B=PASS; iki kez kill -9 sonrası koşul başına tek Pod; operatör kapalıyken silinen kaydın namespace'leri sonradan silindi, başka namespace'e dokunulmadı; deney cluster'ı kapanınca ve image yokken INCONCLUSIVE; işaretsiz cluster'a hiçbir şey yazılmadı. Bu senaryolar adım 5'te otomatik e2e olacak, kabul ölçütleri o zaman işaretlenecek. Elle denemede aynı anda çalışan iki operatörün birbirinin raporunu ezdiği ve checksum'ın tutmadığı görüldü; bu yüzden tek operatör kilidi zorunlu yapıldı. Bedeli: kill -9 sonrası yeni operatör kilidin düşmesini yaklaşık 15 saniye bekler.
 2026-12-25	M2 adım 4	install, load-image ve uninstall komutları (internal/install), operatör image'ı ve kurulum manifestleri (config/operator, config/sandbox) eklendi. Operatör Pod olarak, restricted Pod Security ile çalışıyor. Secret okuma yetkisi yok; deney cluster'ının erişim bilgisi Pod'a dosya olarak bağlanıyor. Deney cluster'ında RBAC tek başına yetmedi: her namespace'te Deployment oluşturabilen biri fiilen admindir. Bu yüzden değişiklikleri yalnızca bir deneye ait namespace'lerle sınırlayan bir ValidatingAdmissionPolicy eklendi. Yetkiler gerçek API server'larla test edildi ve gerçek cluster'da operatörün kendi token'ıyla elle denendi. Elle görülen diğer sonuçlar: A=FAIL, B=PASS; deney ortasında öldürülen operatör süreci deneyi sürdürdü (kilit beklemesiyle 21 sn); yarıda hata veren kurulum açtığı cluster'ları sildi; kurulum yaklaşık 40, kaldırma 4 saniye. Kalan sınır: kontrol cluster'ında operatör her namespace'teki ConfigMap'leri okuyup değiştirebilir, çünkü rapor kaydın yanına yazılıyor.
 2026-12-25	M2 adım 5	Operatör senaryoları otomatik teste çevrildi (test/e2e/operator_test.go), tek kurulum üzerinde: A=FAIL ve B=PASS (kubectl ile), olmayan image, deney ortasında silinen kayıt, öldürülen operatör, kapanan deney cluster'ı, işaretsiz cluster. Kesinti testleri, olay deney bitmeden gerçekleşmediyse geçmek yerine hata verir. make e2e, CLI ve operatör testlerini aynı anda, en fazla üç cluster ile çalıştırır ve kullanıcının kendi kurulumuyla çakışmaz. README komutları temiz bir kopyada doğrulandı. Testler iki sorun buldu, ikisi de düzeltildi ve gerçek cluster'da ölçüldü: (1) sürekli çöken container'ın logu silinmişse kubelet'in hata cümlesi rapora log diye giriyordu (kararlar doğruydu; önce 24 raporun 3'ü, sonra 40'ın 0'ı); (2) operatör saniyede 5 istekle sınırlı olduğu için aynı anda verilen 40 deney 231 saniye sürüyordu, sınır yükseltilince 33 saniye. M2 kabul ölçütleri karşılandı.
-Bir sonraki iş: M3 planı (policy entegrasyonu). Mert onaylamadan başlanmaz. Her adım tek satırlık bir commit ile kapanır.
+2026-12-25	M3 planı	Kyverno'nun güncel durumu resmi kaynaklardan incelendi ve plan bölüm 10'a yazıldı. Kod yok, hiçbir araç indirilmedi, onay bekliyor.
+Bir sonraki iş: M3 adım 1, Mert planı onaylarsa. Her adım tek satırlık bir commit ile kapanır.
 
 7. Ortam bulguları (2026-12-22, salt okunur)
 - Ubuntu 24.04, 16 çekirdek, 30 GB RAM (22 GB kullanılabilir), 24 GB boş disk (%88 dolu). Docker verisi ayrı bir bölümde (/mnt/data, 14 GB boş). Tek node'lu Kind için yeterli; iki disk de izlenmeli.
@@ -232,3 +233,56 @@ Riskler:
 - Kalıcı deney cluster'ı deneyler arasında daha zayıf ayrım sağlar: node ve image önbelleği ortaktır. Aynı anda çalışan deneyler birbirini yavaşlatabilir; bu FAIL değil INCONCLUSIVE üretmelidir.
 - Deney cluster'ı kalıcı olarak yok olursa finalizer kaydın silinmesini bekletir. Çıkış yolu: CleanedUp koşulundaki mesaj nedeni ve elle kaldırılacak finalizer'ı söyler; operatör kendiliğinden vazgeçmez.
 - Kapsam dışı: Helm paketi, uzak cluster'lar, Kyverno, AI.
+
+10. M3 uygulama planı (öneri, onay bekliyor)
+Hedef: Güvenlik sorununu bizim yazdığımız tek kontrol yerine Kyverno bulsun. KubeVerdict de yamanın iki şeyi yaptığını kanıtlasın: seçilen Kyverno bulgusu gerçekten kapandı ve yama yeni bir bulgu açmadı. Uygulamanın hâlâ çalıştığı bugünkü gibi ölçülür.
+
+Bugün ve M3 sonrası:
+- Bugün: tek soru var, readOnlyRootFilesystem açık mı? Cevabı kendi kodumuz veriyor.
+- M3 sonrası: kullanıcı hangi Kyverno politikasını hedeflediğini yazar (ör. require-ro-rootfs). Araç yamasız ve yamalı canlı Pod'u aynı politika setiyle değerlendirir ve sonuçları karşılaştırır.
+
+Kontrol edilen bilgiler (2026-12-25, resmi depo ve belgeler):
+- Güncel kararlı sürüm Kyverno v1.20.0; desteklediği Kubernetes 1.34-1.37, bizimki 1.36. v1.21'in tahmini tarihi Şubat 2027.
+- Eski ClusterPolicy türü v1.20'de kaldırıldı. Yeni tür policies.kyverno.io/v1 ValidatingPolicy; hazır politikalar bu türde (kyverno/policies, Apache-2.0).
+- Sonuçlar PolicyReport (wgpolicyk8s.io/v1alpha2) biçiminde: pass, fail, warn, error, skip. Kyverno CLI aynı raporu cluster kurmadan üretebiliyor (kyverno apply --policy-report).
+
+Karar: Kyverno'yu cluster'a kurmak yerine resmi Kyverno CLI'ı kullanmak. Canlı Pod cluster'dan okunur, CLI onu sabitlenmiş politikalarla değerlendirir.
+- Neden: sonuç hemen gelir, cluster içi raporu beklemek ve "rapor henüz gelmedi" durumunu yönetmek gerekmez. Hem terminal komutu hem operatör aynı yolu kullanır. Her deneyde Kyverno kurmak gerekmez, deney cluster'ında ek yetkili bileşen olmaz.
+- Alternatif: Kyverno'yu deney cluster'ına kurup PolicyReport beklemek. Gerçek kullanıma daha yakın, ama daha ağır ve sonuç gecikmeli. Adım 1'deki deneme CLI'ı elerse buna dönülür.
+- Reddedilen: politikaları kendi kodumuzla yorumlamak. Kyverno ile aynı sonucu vereceği garanti edilemez.
+
+Karar kuralları (var olanlara ek):
+- Baseline hedef politikadan fail almıyorsa düzeltilecek bir şey yoktur: INCONCLUSIVE.
+- Adayda hedef politika hâlâ fail ise: FAIL.
+- Baseline'da pass olan başka bir politika adayda fail olduysa, yama yeni bir sorun açmıştır: FAIL, politikanın adıyla.
+- Baseline'da zaten fail olan diğer politikalar rapora yazılır, karara etki etmez.
+- error, eksik sonuç, bilinmeyen politika, CLI hatası veya zaman aşımı: INCONCLUSIVE, asla PASS değil.
+
+İkinci deney vakası, runAsNonRoot: Demo'nun root ile çalışan bir sürümü kullanılır. Beklenen sonuçlar (hipotez, ölçüm değil):
+- C: yalnızca runAsNonRoot: true. Container hiç başlamaz: FAIL.
+- D: runAsNonRoot: true ve root olmayan bir kullanıcı numarası. Uygulama çalışır: PASS.
+- E: salt okunur diski düzelten ama kullanıcıyı root yapan yama. Hedef kapanır, yeni bulgu açılır: FAIL.
+
+Politikalar: kyverno/policies deposundan tek bir commit'e sabitlenmiş, repo içinde duran dosyalar. Hedef olarak require-ro-rootfs ve require-run-as-nonroot; yeni sorunları yakalamak için Pod Security baseline ve restricted setleri. Kullanıcının kendi politikası bu aşamada kabul edilmez, çünkü Kyverno politikaları dışarıya istek yapabilir.
+
+Adımlar:
+- [ ] 1. En riskli nokta: Kyverno CLI'ı operatör Pod'unun koşullarında dene (salt okunur disk, bellek sınırı, internetsiz). Doğru sonuç veriyor mu, süresi ve belleği ne kadar ölç. Ürün kodu yok.
+- [ ] 2. Kyverno sonucunu okuyup sadeleştiren kod ve yeni karar kuralları; birim testleri.
+- [ ] 3. Terminal komutuna ve ValidationRun'a hedef politika seçimi; bulguların status'ta ve raporda görünmesi; operatör image'ına CLI'ın eklenmesi.
+- [ ] 4. runAsNonRoot vakası: demo sürümü, izinli yama alanlarının genişletilmesi, C, D ve E yamaları.
+- [ ] 5. Uçtan uca testler ve README.
+
+Kabul ölçütleri:
+- [ ] A ve B yamaları, hedef Kyverno politikası üzerinden yine FAIL ve PASS alır.
+- [ ] C, D ve E yamaları gerçek cluster'da denenir; sonuç beklenenden farklıysa olduğu gibi raporlanır.
+- [ ] Rapor, hedef bulgunun önceki ve sonraki halini, Kyverno sürümünü ve politika dosyalarının SHA-256 özetini içerir.
+- [ ] Kyverno çalışmazsa veya sonuç eksikse karar INCONCLUSIVE olur.
+- [ ] Hedef belirtmeyen eski komutlar ve kayıtlar aynı sonucu verir.
+- [ ] M1 ve M2 testleri geçer.
+
+Riskler:
+- Kyverno CLI yaklaşık 47 MB'lık sıkıştırılmış bir dosya. Operatör image'ı ve bellek ihtiyacı büyür; bugünkü 128 MiB sınırı yetmeyebilir. Adım 1'de ölçülür.
+- Root ile çalışan demo, deney namespace'inde bugünkü restricted yerine baseline Pod Security düzeyi ister. Ayrıcalıklı container ve host erişimi yine yasak kalır, ama koruma zayıflar. Bu yalnızca runAsNonRoot hedefli deneylerde açılır, operatör politikası da buna göre daraltılır.
+- Container'ın hiç başlamaması bugün altyapı sorunu sayılıp INCONCLUSIVE veriyor. C yaması için bu yalnızca neden kesin olarak yamanın ayarıysa FAIL olmalı; ayrım dikkatle test edilmeli.
+- Kyverno yaklaşık üç ayda bir sürüm çıkarıyor. Sürüm ve politikalar birlikte sabitlenir, birlikte güncellenir.
+- Kapsam dışı: gerçek cluster'dan PolicyReport okumak, kullanıcının kendi politikaları, politika üretmek, AI.
