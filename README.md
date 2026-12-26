@@ -87,7 +87,7 @@ A `PASS` describes what was observed under the recorded test conditions. It does
 
 | Policy | A patch may |
 |---|---|
-| `require-ro-rootfs` | turn on `readOnlyRootFilesystem`, and mount new `emptyDir` volumes of up to 64 MiB at `/tmp` |
+| `require-ro-rootfs` | turn on `readOnlyRootFilesystem`, and mount up to four new `emptyDir` volumes of up to 64 MiB each at `/tmp`, `/var/tmp`, or a directory below them, `/var/cache`, `/var/lib`, `/var/log` or `/run` |
 | `require-run-as-nonroot` | do the same, turn on `runAsNonRoot`, and set `runAsUser` |
 
 Anything else is rejected before a cluster is created.

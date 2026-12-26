@@ -108,7 +108,7 @@ Açık kararlar:
 - Open source lisansı: yayına kadar ertelendi; repo herkese açılmadan önce seçilecek. Yayın kararı ayrıca Mert'in onayını gerektirir.
 - API group, ilk CRD ismi (ValidationRun geçici öneri), spec ve status sözleşmesi: bölüm 9'da kararlaştırıldı (2026-12-23).
 - M2'de kontrol cluster'ı ile deney cluster'ının ayrılması ve deney kubeconfig'inin controller'a verilme yöntemi: bölüm 9'da kararlaştırıldı (2026-12-23).
-- AI sağlayıcısı ve deneme sınırı: öneri bölüm 11'de, Mert'in onayını bekliyor.
+- AI sağlayıcısı: öneri bölüm 11'de. Ücretli API kullanımı Mert'in açık onayını bekliyor.
 - Performans threshold'ları: M5'te seçilecek.
 6. İlerleme ve karar kaydı
 Tarih	Durum	Karar / kanıt
@@ -133,7 +133,8 @@ Tarih	Durum	Karar / kanıt
 2026-12-25	M3 adım 4	runAsNonRoot hedefi eklendi. Gerçek cluster, terminal ve operatör: C=FAIL (Kubernetes container'ı başlatmıyor), D=PASS (uygulama root yerine 65532 numaralı kullanıcıyla çalıştı), E=FAIL (uygulama çalışıyor ama require-run-as-non-root-user açılıyor). Operatörde ayrıca izinsiz yamaların baştan reddedildiği ve yalnızca bu hedefin namespace'lerinin baseline düzeyinde olduğu görüldü (9 vaka). Rapor artık container'ın hangi kullanıcıyla çalıştığını ve namespace'lerin Pod Security düzeyini de yazıyor. E yaması plandan farklı, nedeni bölüm 10'da. Bilerek bozulan 11 kuralı testler yakaladı. make check, make lint ve make e2e geçti. Not: bir deneme betiğinde kubeconfig verilmediği için kubectl (yalnızca okuyan, --dry-run=client) varsayılan ayarı kullanmaya çalıştı ve hata verdi; ürün kodunda böyle bir yol yok.
 2026-12-25	M3 adım 5	Gerçek cluster testlerine Kyverno hedefli çalışmalar eklendi: terminalde C, D, E; operatörde A, B, C, D, E. A ve B hedefsiz olarak da test edilmeye devam ediyor. Hiç cevap vermeyen bir Kyverno ile gerçek cluster denemesi elle yapıldı: INCONCLUSIVE, çıkış kodu 2. make demo artık Kyverno hedefiyle çalışıyor. README ve örnek raporlar güncellendi, README komutları temiz bir kopyada denendi. make check, make lint ve make e2e geçti. M3 kapandı.
 2026-12-25	M4 planı	Claude API ve Ollama'nın güncel durumu resmi kaynaklardan incelendi ve plan bölüm 11'e yazıldı. Kod yok, hiçbir araç veya model indirilmedi, AI servisine istek gönderilmedi; onay ve sağlayıcı seçimi bekliyor.
-Bir sonraki iş: M4 planının onayı ve AI sağlayıcısının seçimi (bölüm 11); onay gelmeden kod yazılmaz.
+2026-12-26	M4 adım 2	Mert planla devam edilmesini istedi; ücretli API için ayrıca açık onay beklendiğinden AI servisine istek gönderilmedi ve AI gerektirmeyen adım öne alındı. internal/suggest yazıldı: AI'ye giden metin, katı cevap okuma, alanlardan yama üretme, kayıtlı cevap okuyan sahte sağlayıcı. İzin listesi /tmp dışındaki yazılabilir klasörlere genişledi. Ortam değişkeni değerleri ve IPv4 adresleri AI'ye giden metinden siliniyor; 4 karakterden kısa değerler ve izinli klasör adı olan değerler kalıyor. Henüz komuta bağlı değil. make check, lint ve gerçek cluster testleri geçti.
+Bir sonraki iş: M4 adım 3 (propose komutu ve deneme döngüsü, sahte sağlayıcıyla). Adım 1 ve 4 için AI sağlayıcısı seçilmeli.
 
 7. Ortam bulguları (2026-12-22, salt okunur)
 - Ubuntu 24.04, 16 çekirdek, 30 GB RAM (22 GB kullanılabilir), 24 GB boş disk (%88 dolu). Docker verisi ayrı bir bölümde (/mnt/data, 14 GB boş). Tek node'lu Kind için yeterli; iki disk de izlenmeli.
@@ -296,7 +297,7 @@ Riskler:
 - Kyverno yaklaşık üç ayda bir sürüm çıkarıyor. Sürüm ve politikalar birlikte sabitlenir, birlikte güncellenir.
 - Kapsam dışı: gerçek cluster'dan PolicyReport okumak, kullanıcının kendi politikaları, politika üretmek, AI.
 
-11. M4 uygulama planı (öneri, onay bekliyor)
+11. M4 uygulama planı (onaylandı 2026-12-26, sağlayıcı seçimi bekliyor)
 Hedef: Yamayı insan yerine yapay zekâ (AI) yazsın. Yama başarısız olursa AI gerçek hata kanıtını görsün ve yeni bir öneri versin. Kararı yine test motoru verir; AI yalnızca öneri yapar.
 
 Bugün ve M4 sonrası:
@@ -326,7 +327,7 @@ AI'ye ne gider, ne gitmez:
 - Gider: container adı, image adı, portlar, güvenlik ayarları, bağlı klasörler, hedef politikanın mesajı, önceki öneriler ve sonuçları, gizlenmiş ve kısaltılmış log ile olaylar.
 - Gitmez: ortam değişkeni değerleri, kubeconfig, Secret, cluster adresi, dosya sistemi. AI'nin çağırabileceği hiçbir araç yok.
 - Gönderilen metnin tamamı runs/<run-id>/ altına yazılır, kullanıcı ne gittiğini görebilir.
-- API anahtarı yalnızca ortamdan okunur; rapora, loga ve kind gibi alt programlara geçmez. Bugün alt programlar ortam değişkenlerinin çoğunu alıyor, bu kapatılacak.
+- API anahtarı yalnızca ortamdan okunur; rapora, loga ve kind gibi alt programlara geçmez. ANTHROPIC_ ile başlayan değişkenler kind ve docker'a verilmiyor (adım 2).
 - Loglar güvenilmeyen veridir. Logun içinde AI'ye yazılmış bir talimat olabilir; en kötü sonucu kötü bir öneridir, o da aynı kapılardan geçer.
 
 Karar kuralları (var olanlara ek):
@@ -341,7 +342,7 @@ Karar kuralları (var olanlara ek):
 
 Kapsam değişikliği, yazılabilir klasörler: Bugün yalnızca /tmp'ye boş klasör bağlanabiliyor. AI /tmp'yi ilk denemede tahmin edebilir, o zaman geri bildirimin işe yarayıp yaramadığı ölçülemez. Bu yüzden:
 - Demo'nun /var/cache altında bir klasöre yazan sürümü eklenir. Manifest bunu söylemez, ama hata logu söyler.
-- İzin listesi /tmp'ye ek olarak /var/tmp, /var/cache, /var/lib, /var/log ve /run altını kapsar. Servis hesabı ve Secret klasörleri ile zaten bağlı klasörler yasak kalır. Boyut sınırı (64Mi) değişmez. Kural elle yazılan yamalar ve operatör için de geçerli olur.
+- İzin listesi /tmp'ye ek olarak /var/tmp, /var/cache, /var/lib, /var/log ve /run altını kapsar. Servis hesabı ve Secret klasörleri ile zaten bağlı klasörler yasak kalır. Boyut sınırı (64Mi) değişmez, bir yama en fazla 4 yeni klasör ekleyebilir. Kural elle yazılan yamalar ve operatör için de geçerli olur.
 
 Karşılaştırma: 3 vaka (/tmp, /var/cache, root kullanıcı), her biri 5 tekrar, aynı model ve ayarlar:
 - Tek tur: ilk önerinin başarı oranı.
@@ -352,8 +353,8 @@ Ortadaki kol, başarının kanıttan mı yoksa yalnızca tekrar denemekten mi ge
 Tahmini harcama (varsayım, ölçüm değil): istek başına yaklaşık 3.000 giriş ve 2.000 çıkış token'ı, yani Opus 5.6 ile yaklaşık 0,05 dolar. Karşılaştırma en fazla 90 istek, yaklaşık 4,7 dolar; vakalar erken PASS alırsa daha az. Adım 1'de gerçek maliyet ölçülür; toplam 5 doları aşacak gibiyse durulur ve Mert'e sorulur.
 
 Adımlar:
-- [ ] 1. En riskli nokta: seçilen AI'ye üç vakayı elle sor. Cevaplar şemaya uyuyor mu, işe yarıyor mu, süre ve maliyet ne? Ürün kodu yok.
-- [ ] 2. Öneri paketi (internal/suggest): AI'ye giden metin, cevabı katı okuma, alanlardan yama üretme, sahte sağlayıcı; izin listesine yeni klasörler; birim testleri.
+- [ ] 1. En riskli nokta: seçilen AI'ye üç vakayı elle sor. Cevaplar şemaya uyuyor mu, işe yarıyor mu, süre ve maliyet ne? Ürün kodu yok. (Sağlayıcı seçilince yapılacak; 2. adım AI gerektirmediği için öne alındı.)
+- [x] 2. Öneri paketi (internal/suggest): AI'ye giden metin, cevabı katı okuma, alanlardan yama üretme, sahte sağlayıcı; izin listesine yeni klasörler; birim testleri.
 - [ ] 3. kube-verdict-2 propose komutu ve deneme döngüsü, sahte sağlayıcıyla gerçek cluster'da; /var/cache demosu; hile testleri.
 - [ ] 4. Gerçek sağlayıcı, sınırlar, rapora AI bölümü (model, her deneme, token sayısı, gönderilen metnin SHA-256 özeti).
 - [ ] 5. Karşılaştırma ölçümü, uçtan uca testler, README ve örnek rapor.

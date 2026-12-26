@@ -45,7 +45,8 @@ func run(ctx context.Context, name string, args ...string) (string, error) {
 func commandEnv(environ []string) []string {
 	var env []string
 	for _, entry := range environ {
-		if strings.HasPrefix(entry, "KUBECONFIG=") || strings.HasPrefix(entry, "KIND_") {
+		if strings.HasPrefix(entry, "KUBECONFIG=") || strings.HasPrefix(entry, "KIND_") ||
+			strings.HasPrefix(entry, "ANTHROPIC_") {
 			continue
 		}
 		env = append(env, entry)

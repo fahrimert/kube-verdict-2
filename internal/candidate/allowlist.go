@@ -9,11 +9,11 @@ import (
 	"github.com/fahrimert/kube-verdict-2/internal/policy"
 )
 
-// tmpPath is the only path a patch may make writable.
-const tmpPath = "/tmp"
+// maxNewVolumes caps how many writable volumes a patch may add.
+const maxNewVolumes = 4
 
-// maxTmpSize caps the writable volume a patch may add.
-var maxTmpSize = resource.MustParse("64Mi")
+// maxVolumeSize caps each of them.
+var maxVolumeSize = resource.MustParse("64Mi")
 
 // withoutAllowedChanges returns a copy of patched with every allowed change
 // undone. Whatever still differs from the baseline is not allowed, so a field
@@ -21,7 +21,8 @@ var maxTmpSize = resource.MustParse("64Mi")
 //
 // Allowed changes:
 //   - turning readOnlyRootFilesystem on for an existing container
-//   - mounting a new, size-limited, disk-backed emptyDir at /tmp
+//   - mounting a new, size-limited, disk-backed emptyDir where WritablePath allows
+//     it and the baseline mounts nothing
 //   - only if the target is that nothing runs as root: turning runAsNonRoot on
 //     and setting runAsUser, for the Pod or an existing container. The user may
 //     even be root, because the policies are there to find that out.
@@ -39,6 +40,10 @@ func withoutAllowedChanges(baseline, patched *appsv1.Deployment, target string) 
 		if !existing[volume.Name] && isSmallEmptyDir(volume) {
 			eligible[volume.Name] = true
 		}
+	}
+
+	if len(eligible) > maxNewVolumes {
+		eligible = nil
 	}
 
 	mounted := map[string]bool{}
@@ -73,8 +78,9 @@ func undoContainerChanges(base, rest []corev1.Container, eligible, mounted map[s
 
 		var mounts []corev1.VolumeMount
 		for _, mount := range container.VolumeMounts {
-			plain := corev1.VolumeMount{Name: mount.Name, MountPath: tmpPath}
-			if eligible[mount.Name] && equality.Semantic.DeepEqual(mount, plain) {
+			plain := corev1.VolumeMount{Name: mount.Name, MountPath: mount.MountPath}
+			if eligible[mount.Name] && equality.Semantic.DeepEqual(mount, plain) &&
+				WritablePath(mount.MountPath) == nil && !hidesMount(mount.MountPath, original.VolumeMounts) {
 				mounted[mount.Name] = true
 				continue
 			}
@@ -138,5 +144,5 @@ func isSmallEmptyDir(volume corev1.Volume) bool {
 		Name:         volume.Name,
 		VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: limit}},
 	}
-	return equality.Semantic.DeepEqual(volume, want) && limit.Sign() > 0 && limit.Cmp(maxTmpSize) <= 0
+	return equality.Semantic.DeepEqual(volume, want) && limit.Sign() > 0 && limit.Cmp(maxVolumeSize) <= 0
 }

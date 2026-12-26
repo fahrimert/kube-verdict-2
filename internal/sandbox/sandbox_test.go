@@ -41,6 +41,7 @@ esac
 		"KIND_EXPERIMENTAL_PROVIDER":   "podman",
 		"KIND_CLUSTER_NAME":            "someone-elses-cluster",
 		"KIND_EXPERIMENTAL_DOCKER_NET": "other",
+		"ANTHROPIC_API_KEY":            "test-key",
 	} {
 		if err := os.Setenv(key, value); err != nil {
 			log.Fatal(err)
@@ -64,7 +65,7 @@ func newFakeKind(t *testing.T, create, remove string) fakeKind {
 	script := fmt.Sprintf(`#!/bin/sh
 cd %q
 echo "$*" >> calls
-env | grep -E '^(KUBECONFIG|KIND_)' >> env
+env | grep -E '^(KUBECONFIG|KIND_|ANTHROPIC_)' >> env
 case "$1" in
 version) cat version ;;
 get) cat clusters ;;
