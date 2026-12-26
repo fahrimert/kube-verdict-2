@@ -24,6 +24,8 @@ const (
 const usage = `Usage:
   kube-verdict-2 run --baseline FILE --service FILE --patch FILE [--patch FILE ...]
                        [--policy NAME]   verify patches in a throwaway test cluster
+  kube-verdict-2 propose --baseline FILE --service FILE --policy NAME --answers FILE
+                       [--max-attempts N]  search for a patch with a model's answers
   kube-verdict-2 cleanup                 list runs that left a test cluster behind
   kube-verdict-2 cleanup --run-id ID     delete the test cluster of one run
 
@@ -47,6 +49,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	switch command {
 	case "run":
 		code, err = runExperiment(ctx, args[1:], stdout, stderr)
+	case "propose":
+		code, err = propose(ctx, args[1:], stdout, stderr)
 	case "cleanup":
 		err = cleanup(ctx, args[1:], stdout, stderr)
 	case "install":

@@ -96,6 +96,8 @@ func Parse(text string) (Proposal, error) {
 			WritableDirs: slices.Compact(dirs), RunAsNonRoot: *c.RunAsNonRoot, RunAsUser: c.RunAsUser,
 		})
 	}
+	// The order means nothing. Sorting makes equal proposals look equal.
+	slices.SortStableFunc(proposal.Containers, func(a, b ContainerFixes) int { return strings.Compare(a.Name, b.Name) })
 	return proposal, nil
 }
 

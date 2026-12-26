@@ -37,72 +37,115 @@ type inputs struct {
 	policies   verify.Policies
 }
 
+// runOptions are the flags that run and propose share.
+type runOptions struct {
+	baseline, service, target, kyverno string
+	keep                               bool
+	sandbox                            *sandbox.Config
+}
+
+func addRunFlags(flags *flag.FlagSet, log io.Writer) *runOptions {
+	o := &runOptions{sandbox: sandboxFlags(flags, log)}
+	flags.StringVar(&o.baseline, "baseline", "", "Deployment to use as the healthy starting point (required)")
+	flags.StringVar(&o.service, "service", "", "Service that exposes the Deployment (required)")
+	flags.StringVar(&o.target, "policy", "", "Kyverno policy to satisfy: require-ro-rootfs or require-run-as-nonroot; run checks only readOnlyRootFilesystem without it")
+	flags.StringVar(&o.kyverno, "kyverno", filepath.Join("bin", "kyverno"), "path to the Kyverno CLI; only needed with --policy")
+	flags.BoolVar(&o.keep, "keep", false, "keep the test cluster for inspection")
+	return o
+}
+
 // runExperiment implements the run command and returns the exit code.
 func runExperiment(ctx context.Context, args []string, stdout, stderr io.Writer) (int, error) {
 	flags := flag.NewFlagSet("run", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	baselinePath := flags.String("baseline", "", "Deployment to use as the healthy starting point (required)")
-	servicePath := flags.String("service", "", "Service that exposes the Deployment (required)")
+	options := addRunFlags(flags, stdout)
 	var patchPaths []string
 	flags.Func("patch", "strategic merge patch to verify; repeat for more candidates (required)", func(path string) error {
 		patchPaths = append(patchPaths, path)
 		return nil
 	})
-	target := flags.String("policy", "", "Kyverno policy that the patches are meant to satisfy: require-ro-rootfs or require-run-as-nonroot; without it only readOnlyRootFilesystem is checked")
-	kyvernoPath := flags.String("kyverno", filepath.Join("bin", "kyverno"), "path to the Kyverno CLI; only needed with --policy")
-	keep := flags.Bool("keep", false, "keep the test cluster for inspection")
-	cfg := sandboxFlags(flags, stdout)
 	if err := flags.Parse(args); err != nil {
 		return exitError, err
 	}
 	if flags.NArg() > 0 {
 		return exitError, fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
-	if *baselinePath == "" || *servicePath == "" || len(patchPaths) == 0 {
+	if options.baseline == "" || options.service == "" || len(patchPaths) == 0 {
 		return exitError, errors.New("--baseline, --service and --patch are required")
 	}
 
+	report := newReport()
+	in, done, err := prepare(ctx, options, report, patchPaths)
+	if err != nil {
+		return exitError, err
+	}
+	defer done()
+	ctx, cancel := context.WithTimeout(ctx, runTimeout)
+	defer cancel()
+	err = inSandbox(ctx, options, in, report, stdout, func(experiment verify.Experiment, problem error) error {
+		if problem != nil {
+			report.Candidates = inconclusive(in.candidates, problem)
+			return nil
+		}
+		baseline, candidates := experiment.Run(ctx, in.baseline, in.candidates)
+		report.Baseline, report.Candidates = &baseline, candidates
+		return nil
+	})
+	if err != nil {
+		return exitError, err
+	}
+	return exitCode(report.Candidates), nil
+}
+
+func newReport() *evidence.Report {
 	runID := sandbox.NewRunID(time.Now())
-	report := evidence.New(runID, evidence.Environment{
+	return evidence.New(runID, evidence.Environment{
 		Cluster:     sandbox.ClusterName(runID),
 		KindVersion: sandbox.KindVersion,
 		NodeImage:   sandbox.NodeImage,
 	})
-	// Every file is checked before a cluster exists, so a patch that is not
-	// allowed never runs.
-	if *target != "" {
-		if err := policy.CheckTarget(*target); err != nil {
-			return exitError, err
-		}
-		report.TargetPolicy = *target
-	}
-	in, err := readInputs(report, *baselinePath, *servicePath, patchPaths)
-	if err != nil {
-		return exitError, err
-	}
-	if *target != "" {
-		kyverno, err := policy.NewKyverno(ctx, *kyvernoPath)
-		if err != nil {
-			return exitError, err
-		}
-		defer func() { _ = kyverno.Close() }()
-		in.policies = verify.Policies{Set: kyverno.Set(), Evaluate: kyverno.Evaluate}
-	}
+}
 
-	ctx, cancel := context.WithTimeout(ctx, runTimeout)
-	defer cancel()
-	box, err := sandbox.Create(ctx, *cfg, runID)
+// prepare checks every file before a cluster exists, so a patch that is not
+// allowed never runs. The caller has to call done.
+func prepare(ctx context.Context, options *runOptions, report *evidence.Report, patchPaths []string) (in *inputs, done func(), err error) {
+	if options.target != "" {
+		if err := policy.CheckTarget(options.target); err != nil {
+			return nil, nil, err
+		}
+		report.TargetPolicy = options.target
+	}
+	if in, err = readInputs(report, options.baseline, options.service, patchPaths); err != nil {
+		return nil, nil, err
+	}
+	if options.target == "" {
+		return in, func() {}, nil
+	}
+	kyverno, err := policy.NewKyverno(ctx, options.kyverno)
 	if err != nil {
-		return exitError, err
+		return nil, nil, err
 	}
-	experimentErr := experiment(ctx, box, in, report, stdout)
-	if experimentErr != nil {
-		report.Error = experimentErr.Error()
-		report.Candidates = inconclusive(in.candidates, experimentErr)
+	in.policies = verify.Policies{Set: kyverno.Set(), Evaluate: kyverno.Evaluate}
+	return in, func() { _ = kyverno.Close() }, nil
+}
+
+// inSandbox calls body with a new test cluster, and always deletes the cluster
+// and writes the report afterwards. If the cluster cannot be used, body gets the
+// problem instead and only has to record it.
+func inSandbox(ctx context.Context, options *runOptions, in *inputs, report *evidence.Report, stdout io.Writer, body func(verify.Experiment, error) error) error {
+	runID := report.RunID
+	box, err := sandbox.Create(ctx, *options.sandbox, runID)
+	if err != nil {
+		return err
 	}
+	experiment, problem := connect(ctx, box, in, report, stdout)
+	if problem != nil {
+		report.Error = problem.Error()
+	}
+	bodyErr := body(experiment, problem)
 
 	var cleanupErr error
-	if *keep {
+	if options.keep {
 		report.Cleanup = "the test cluster was kept on request"
 	} else if cleanupErr = box.Delete(ctx); cleanupErr != nil {
 		report.Cleanup = "failed: " + cleanupErr.Error()
@@ -110,16 +153,13 @@ func runExperiment(ctx context.Context, args []string, stdout, stderr io.Writer)
 		report.Cleanup = "the test cluster was deleted"
 	}
 	report.FinishedAt = time.Now().UTC()
-	reportPath, writeErr := report.Write(filepath.Join(cfg.RunsDir, runID))
+	reportPath, writeErr := report.Write(filepath.Join(options.sandbox.RunsDir, runID))
 
 	printSummary(stdout, report, reportPath)
-	if *keep {
+	if options.keep {
 		_, _ = fmt.Fprintf(stdout, "\ninspect: kubectl --kubeconfig %q get pods -A\ndelete:  kube-verdict-2 cleanup --run-id %s\n", box.Kubeconfig(), runID)
 	}
-	if err := errors.Join(experimentErr, cleanupErr, writeErr); err != nil {
-		return exitError, err
-	}
-	return exitCode(report.Candidates), nil
+	return errors.Join(problem, bodyErr, cleanupErr, writeErr)
 }
 
 func readInputs(report *evidence.Report, baselinePath, servicePath string, patchPaths []string) (*inputs, error) {
@@ -163,24 +203,25 @@ func readInputs(report *evidence.Report, baselinePath, servicePath string, patch
 	return &in, nil
 }
 
-// experiment runs all cases in the test cluster and stores the results.
-func experiment(ctx context.Context, box *sandbox.Sandbox, in *inputs, report *evidence.Report, stdout io.Writer) error {
+// connect loads the images into the test cluster and sets up the experiment.
+func connect(ctx context.Context, box *sandbox.Sandbox, in *inputs, report *evidence.Report, stdout io.Writer) (verify.Experiment, error) {
+	var none verify.Experiment
 	client, err := kubernetes.NewForConfig(box.REST)
 	if err != nil {
-		return fmt.Errorf("connect to the test cluster: %w", err)
+		return none, fmt.Errorf("connect to the test cluster: %w", err)
 	}
 	version, err := client.Discovery().ServerVersion()
 	if err != nil {
-		return fmt.Errorf("read the Kubernetes version: %w", err)
+		return none, fmt.Errorf("read the Kubernetes version: %w", err)
 	}
 	report.Environment.KubernetesVersion = version.GitVersion
 	for _, image := range images(in.baseline.Spec.Template.Spec) {
 		if err := box.LoadImage(ctx, image); err != nil {
-			return err
+			return none, err
 		}
 	}
 
-	baseline, candidates := verify.Experiment{
+	return verify.Experiment{
 		Client:       client,
 		Owner:        box.RunID,
 		Service:      in.service,
@@ -190,9 +231,7 @@ func experiment(ctx context.Context, box *sandbox.Sandbox, in *inputs, report *e
 		CaseTimeout:  caseTimeout,
 		PollInterval: pollInterval,
 		Log:          stdout,
-	}.Run(ctx, in.baseline, in.candidates)
-	report.Baseline, report.Candidates = &baseline, candidates
-	return nil
+	}, nil
 }
 
 // images returns each image once. Patches cannot change images, so those of
@@ -249,6 +288,9 @@ func printSummary(stdout io.Writer, report *evidence.Report, reportPath string) 
 		for _, c := range report.Cases() {
 			_, _ = fmt.Fprintf(stdout, "  %-11s %s\n", c.PolicyResult(report.TargetPolicy), c.Name)
 		}
+	}
+	if s := report.Suggestion; s != nil {
+		_, _ = fmt.Fprintf(stdout, "\n%s: %s\n", s.Status, s.Reason)
 	}
 	if reportPath != "" {
 		_, _ = fmt.Fprintf(stdout, "\nreport: %s\n", reportPath)

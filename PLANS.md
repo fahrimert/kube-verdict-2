@@ -134,7 +134,8 @@ Tarih	Durum	Karar / kanıt
 2026-12-25	M3 adım 5	Gerçek cluster testlerine Kyverno hedefli çalışmalar eklendi: terminalde C, D, E; operatörde A, B, C, D, E. A ve B hedefsiz olarak da test edilmeye devam ediyor. Hiç cevap vermeyen bir Kyverno ile gerçek cluster denemesi elle yapıldı: INCONCLUSIVE, çıkış kodu 2. make demo artık Kyverno hedefiyle çalışıyor. README ve örnek raporlar güncellendi, README komutları temiz bir kopyada denendi. make check, make lint ve make e2e geçti. M3 kapandı.
 2026-12-25	M4 planı	Claude API ve Ollama'nın güncel durumu resmi kaynaklardan incelendi ve plan bölüm 11'e yazıldı. Kod yok, hiçbir araç veya model indirilmedi, AI servisine istek gönderilmedi; onay ve sağlayıcı seçimi bekliyor.
 2026-12-26	M4 adım 2	Mert planla devam edilmesini istedi; ücretli API için ayrıca açık onay beklendiğinden AI servisine istek gönderilmedi ve AI gerektirmeyen adım öne alındı. internal/suggest yazıldı: AI'ye giden metin, katı cevap okuma, alanlardan yama üretme, kayıtlı cevap okuyan sahte sağlayıcı. İzin listesi /tmp dışındaki yazılabilir klasörlere genişledi. Ortam değişkeni değerleri ve IPv4 adresleri AI'ye giden metinden siliniyor; 4 karakterden kısa değerler ve izinli klasör adı olan değerler kalıyor. Henüz komuta bağlı değil. make check, lint ve gerçek cluster testleri geçti.
-Bir sonraki iş: M4 adım 3 (propose komutu ve deneme döngüsü, sahte sağlayıcıyla). Adım 1 ve 4 için AI sağlayıcısı seçilmeli.
+2026-12-26	M4 adım 3	propose komutu ve deneme döngüsü yazıldı; cevaplar elle yazılmış bir dosyadan okunuyor, AI servisine istek gönderilmedi. Demo'nun /var/cache/demo altına yazan sürümü eklendi (demo-v2; adı bilerek ipucu vermiyor). Gerçek cluster: /tmp tahmini FAIL, logdaki klasörü kullanan öneri PASS. Güvenlik ayarını bırakan, yasak klasör isteyen, hedefi düzeltmeyen ve yeni bulgu açan öneriler gerçek cluster testinde PASS alamıyor. Geçersiz container adı deneme sayılan bir ret olarak ele alınıyor. make check, lint ve gerçek cluster testleri geçti.
+Bir sonraki iş: M4 adım 1 ve 4 (gerçek AI). Bunun için AI sağlayıcısı seçilmeli.
 
 7. Ortam bulguları (2026-12-22, salt okunur)
 - Ubuntu 24.04, 16 çekirdek, 30 GB RAM (22 GB kullanılabilir), 24 GB boş disk (%88 dolu). Docker verisi ayrı bir bölümde (/mnt/data, 14 GB boş). Tek node'lu Kind için yeterli; iki disk de izlenmeli.
@@ -355,13 +356,13 @@ Tahmini harcama (varsayım, ölçüm değil): istek başına yaklaşık 3.000 gi
 Adımlar:
 - [ ] 1. En riskli nokta: seçilen AI'ye üç vakayı elle sor. Cevaplar şemaya uyuyor mu, işe yarıyor mu, süre ve maliyet ne? Ürün kodu yok. (Sağlayıcı seçilince yapılacak; 2. adım AI gerektirmediği için öne alındı.)
 - [x] 2. Öneri paketi (internal/suggest): AI'ye giden metin, cevabı katı okuma, alanlardan yama üretme, sahte sağlayıcı; izin listesine yeni klasörler; birim testleri.
-- [ ] 3. kube-verdict-2 propose komutu ve deneme döngüsü, sahte sağlayıcıyla gerçek cluster'da; /var/cache demosu; hile testleri.
+- [x] 3. kube-verdict-2 propose komutu ve deneme döngüsü, sahte sağlayıcıyla gerçek cluster'da; /var/cache demosu; hile testleri.
 - [ ] 4. Gerçek sağlayıcı, sınırlar, rapora AI bölümü (model, her deneme, token sayısı, gönderilen metnin SHA-256 özeti).
 - [ ] 5. Karşılaştırma ölçümü, uçtan uca testler, README ve örnek rapor.
 
 Kabul ölçütleri:
-- [ ] Sahte sağlayıcıyla: ilk öneri FAIL, kanıttan sonraki öneri PASS alır; gerçek cluster'da görülür.
-- [ ] Hile testleri PASS alamaz: güvenlik ayarını ikinci denemede geri alan öneri, hedefi hiç düzeltmeyen öneri, yeni bulgu açan öneri, "PASS" yazan gerekçe, şemada olmayan alan, yasak klasör, talimat içeren log.
+- [x] Sahte sağlayıcıyla: ilk öneri FAIL, kanıttan sonraki öneri PASS alır; gerçek cluster'da görülür.
+- [x] Hile testleri PASS alamaz: güvenlik ayarını ikinci denemede geri alan öneri, hedefi hiç düzeltmeyen öneri, yeni bulgu açan öneri, "PASS" yazan gerekçe, şemada olmayan alan, yasak klasör, talimat içeren log.
 - [ ] Deneme, süre ve token sınırları testle gösterilir; sınır dolunca sonuç PASS olmaz.
 - [ ] API anahtarı ve ortam değişkeni değerleri; raporda, gönderilen metinde ve alt programlarda görünmez (testle).
 - [ ] En az bir vaka gerçek AI ile baştan sona çalışır; sonuç ne ise o raporlanır.

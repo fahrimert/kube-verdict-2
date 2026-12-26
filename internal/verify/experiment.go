@@ -100,8 +100,7 @@ type CandidateResult struct {
 // Run tries the baseline first and the candidates only if it is usable. It
 // blocks until all cases are finished or ctx ends.
 func (e Experiment) Run(ctx context.Context, baseline *appsv1.Deployment, candidates []Candidate) (CaseResult, []CandidateResult) {
-	e.logf("running baseline")
-	base := e.runCase(ctx, Case{"baseline", namespacePrefix + "baseline", baseline})
+	base := e.RunBaseline(ctx, baseline)
 	problem := BaselineProblem(base.Observation)
 	if problem != "" {
 		e.logf("baseline is not usable, skipping the candidates: %s", problem)
@@ -113,11 +112,22 @@ func (e Experiment) Run(ctx context.Context, baseline *appsv1.Deployment, candid
 			results = append(results, CandidateResult{Name: candidate.Name, Decision: Decide(base.Observation, Observation{})})
 			continue
 		}
-		e.logf("running %s", candidate.Name)
-		result := e.runCase(ctx, Case{candidate.Name, fmt.Sprintf("%scandidate-%d", namespacePrefix, i+1), candidate.Deployment})
-		results = append(results, Judge(base, result))
+		results = append(results, e.RunCandidate(ctx, base, i+1, candidate))
 	}
 	return base, results
+}
+
+// RunBaseline tries the unpatched workload.
+func (e Experiment) RunBaseline(ctx context.Context, baseline *appsv1.Deployment) CaseResult {
+	e.logf("running baseline")
+	return e.runCase(ctx, Case{"baseline", namespacePrefix + "baseline", baseline})
+}
+
+// RunCandidate tries one candidate and judges it against the finished baseline.
+// The number must be new for every candidate, because it names the namespace.
+func (e Experiment) RunCandidate(ctx context.Context, base CaseResult, number int, candidate Candidate) CandidateResult {
+	e.logf("running %s", candidate.Name)
+	return Judge(base, e.runCase(ctx, Case{candidate.Name, fmt.Sprintf("%scandidate-%d", namespacePrefix, number), candidate.Deployment}))
 }
 
 // Judge compares a finished candidate with its finished baseline.

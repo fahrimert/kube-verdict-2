@@ -1,10 +1,12 @@
-// Command demo is a small HTTP service that needs a writable /tmp.
+// Command demo is a small HTTP service that needs one writable directory: /tmp,
+// or the one that its image names in DEMO_DIR.
 //
 // It is the test subject for KubeVerdict: it runs normally with a writable
 // root filesystem and fails once the root filesystem is made read-only.
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,7 +22,7 @@ import (
 
 const (
 	listenAddr  = ":8080"
-	workDir     = "/tmp"
+	defaultDir  = "/tmp"
 	maxNonceLen = 128
 )
 
@@ -31,6 +33,7 @@ func main() {
 }
 
 func run() error {
+	workDir := cmp.Or(os.Getenv("DEMO_DIR"), defaultDir)
 	if err := writeStartupFile(workDir); err != nil {
 		return err
 	}

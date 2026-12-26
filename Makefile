@@ -12,6 +12,7 @@ LINT_NAME      := golangci-lint-$(LINT_VERSION)-linux-amd64
 
 DEMO_IMAGE      := kube-verdict-2/demo:dev
 DEMO_ROOT_IMAGE := kube-verdict-2/demo-root:dev
+DEMO_V2_IMAGE   := kube-verdict-2/demo-v2:dev
 OPERATOR_IMAGE  := kube-verdict-2/operator:dev
 MANIFESTS       := demo/manifests
 DEMO_FLAGS      := --policy require-ro-rootfs --baseline $(MANIFESTS)/baseline.yaml --service $(MANIFESTS)/service.yaml \
@@ -19,7 +20,7 @@ DEMO_FLAGS      := --policy require-ro-rootfs --baseline $(MANIFESTS)/baseline.y
 NONROOT_FLAGS   := --policy require-run-as-nonroot --baseline $(MANIFESTS)/baseline-root.yaml --service $(MANIFESTS)/service.yaml \
 	--patch $(MANIFESTS)/patch-c.yaml --patch $(MANIFESTS)/patch-d.yaml --patch $(MANIFESTS)/patch-e.yaml
 
-.PHONY: tools generate build check lint e2e e2e-cli e2e-operator demo-image demo demo-nonroot operator-image install uninstall
+.PHONY: tools generate build check lint e2e e2e-cli e2e-operator demo-image demo demo-propose demo-nonroot operator-image install uninstall
 
 tools: ## Install pinned tools into ./bin
 	GOBIN="$(CURDIR)/bin" go install sigs.k8s.io/kind@$(KIND_VERSION)
@@ -58,9 +59,11 @@ e2e-cli: # part of e2e
 e2e-operator: # part of e2e
 	go test -tags e2e -count=1 -timeout 8m -v -run '^TestOperator$$' ./test/e2e
 
-demo-image: ## Build the demo image, and a variant that runs as root
+demo-image: ## Build the demo image, and variants that run as root or write elsewhere
+	mkdir -p bin/demo-image/empty
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags=-s -o bin/demo-image/demo ./demo/app
 	docker build --quiet --platform linux/amd64 --provenance=false -t $(DEMO_IMAGE) -f demo/app/Dockerfile bin/demo-image
+	docker build --quiet --platform linux/amd64 --provenance=false --target v2 -t $(DEMO_V2_IMAGE) -f demo/app/Dockerfile bin/demo-image
 	docker build --quiet --platform linux/amd64 --provenance=false --build-arg UID=0 -t $(DEMO_ROOT_IMAGE) -f demo/app/Dockerfile bin/demo-image
 
 operator-image: ## Build the operator image
@@ -79,6 +82,10 @@ uninstall: build ## Delete both clusters again
 demo: build demo-image ## Verify both demo patches in a throwaway cluster
 	@# Exit code 1 means a candidate failed. Patch A is supposed to.
 	bin/kube-verdict-2 run $(DEMO_FLAGS) || [ $$? -eq 1 ]
+
+demo-propose: build demo-image ## Search for a patch with recorded answers; no model is asked
+	bin/kube-verdict-2 propose --policy require-ro-rootfs --baseline $(MANIFESTS)/baseline-v2.yaml \
+		--service $(MANIFESTS)/service.yaml --answers demo/answers/v2.json
 
 demo-nonroot: build demo-image ## Verify three patches for a container that runs as root
 	@# Patches C and E are supposed to fail.

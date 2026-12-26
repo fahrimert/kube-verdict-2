@@ -38,11 +38,20 @@ and tests the application. It alone decides whether the patch is good.`
 
 // Attempt is an earlier proposal and what became of it.
 type Attempt struct {
-	Proposal Proposal
+	Proposal Proposal `json:"proposal"`
+	// Patch is what this package made of the proposal.
+	Patch string `json:"patch,omitempty"`
 	// Rejected is why the proposal was never run. It is empty if it was.
-	Rejected string
-	// Result is the outcome of running it.
-	Result *verify.CandidateResult
+	Rejected string `json:"rejected,omitempty"`
+	// Candidate is the name under which the proposal was run, and Result the
+	// outcome, which a report already lists with the other candidates.
+	Candidate string                  `json:"candidate,omitempty"`
+	Result    *verify.CandidateResult `json:"-"`
+
+	Model         string `json:"model"`
+	RequestSHA256 string `json:"requestSHA256"`
+	InputTokens   int64  `json:"inputTokens"`
+	OutputTokens  int64  `json:"outputTokens"`
 }
 
 type document struct {

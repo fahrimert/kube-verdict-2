@@ -1,0 +1,28 @@
+[
+  {
+    "can_fix": true,
+    "containers": [
+      {
+        "name": "demo",
+        "read_only_root_filesystem": true,
+        "writable_dirs": ["/tmp"],
+        "run_as_non_root": false,
+        "run_as_user": null
+      }
+    ],
+    "reason": "Written by hand for the demo: many applications write to /tmp."
+  },
+  {
+    "can_fix": true,
+    "containers": [
+      {
+        "name": "demo",
+        "read_only_root_filesystem": true,
+        "writable_dirs": ["/var/cache/demo"],
+        "run_as_non_root": false,
+        "run_as_user": null
+      }
+    ],
+    "reason": "Written by hand for the demo: the log names /var/cache/demo as the directory that could not be written."
+  }
+]

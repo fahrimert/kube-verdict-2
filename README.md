@@ -116,6 +116,25 @@ For now, your application has to meet these conditions:
 
 Add `--keep` to leave the cluster running for inspection. `bin/kube-verdict-2 cleanup` lists clusters that are still there and deletes one with `--run-id`.
 
+## Search for a patch
+
+> **In progress.** The search works, but no live model is connected yet. For now it replays answers from a file.
+
+`propose` does not need a patch. It asks a model for one, tries it, and asks again with the logs of the failed attempt, three times by default:
+
+```bash
+make demo-propose
+```
+
+In this demo the application writes to a directory that its manifest does not mention. The first recorded answer guesses `/tmp` and gets `FAIL`. The log names the real directory, the second answer uses it and gets `PASS`. The answers in [demo/answers/v2.json](demo/answers/v2.json) were written by hand, so the demo shows how the search works, not how good a model is.
+
+- The model fills in a small form. KubeVerdict writes the patch from it and checks it against the same allowlist as any other patch.
+- The model has no part in the verdict. Its explanation is only shown in the report, marked as not verified.
+- A patch that passed is written to `proposed-patch.yaml` in the run's directory, for you to review. It is not applied anywhere.
+- Everything that would be sent to a model is stored next to it as `request-1.txt` and so on. Environment variables, commands and annotations are left out.
+
+The exit code is 0 if a proposal passed, 1 if none did, and 2 if the search had no conclusion.
+
 ## Run it as an operator
 
 The operator does the same for `ValidationRun` resources. It needs two local clusters: one for itself and the resources, and one that only runs the applications under test. You also need `kubectl`.

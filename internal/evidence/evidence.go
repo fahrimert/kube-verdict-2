@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fahrimert/kube-verdict-2/internal/suggest"
 	"github.com/fahrimert/kube-verdict-2/internal/verify"
 )
 
@@ -42,6 +43,9 @@ type Report struct {
 	Error      string                   `json:"error,omitempty"`
 	Baseline   *verify.CaseResult       `json:"baseline,omitempty"`
 	Candidates []verify.CandidateResult `json:"candidates"`
+	// Suggestion describes how a model came up with the candidates. It is nil
+	// if they were written by hand.
+	Suggestion *suggest.Outcome `json:"suggestion,omitempty"`
 	// NotRun lists checks that KubeVerdict plans but did not perform.
 	NotRun  []string `json:"notRun"`
 	Cleanup string   `json:"cleanup"`
@@ -119,6 +123,10 @@ func (r *Report) Markdown() string {
 		line("The experiment did not run to the end:\n\n%s\n", indent(r.Error))
 	}
 
+	if r.Suggestion != nil {
+		r.suggestion(line)
+	}
+
 	line("## Checks\n")
 	security := "Security setting"
 	if r.TargetPolicy != "" {
@@ -192,6 +200,38 @@ func (r *Report) Markdown() string {
 	line("- Not run: %s", strings.Join(r.NotRun, ", "))
 	line("- Cleanup: %s", cell(r.Cleanup))
 	return b.String()
+}
+
+// suggestion shows each proposal. A model's words only appear in code blocks,
+// where they cannot pass for a part of the report.
+func (r *Report) suggestion(line func(string, ...any)) {
+	line("## Proposals\n")
+	line("A model proposed these patches. It had no part in the verdicts.\n")
+	line("- Result: **%s**, %s", r.Suggestion.Status, cell(r.Suggestion.Reason))
+	line("- Attempts: %d of at most %d", len(r.Suggestion.Attempts), r.Suggestion.MaxAttempts)
+	for i, attempt := range r.Suggestion.Attempts {
+		line("\n### Proposal %d\n", i+1)
+		switch {
+		case attempt.Rejected != "":
+			line("- Not run: %s", cell(attempt.Rejected))
+		case attempt.Candidate != "":
+			line("- Run as: %s", cell(attempt.Candidate))
+		default:
+			line("- Contains no patch")
+		}
+		line("- Model: %s, %d input and %d output tokens", cell(attempt.Model), attempt.InputTokens, attempt.OutputTokens)
+		line("- Request: `request-%d.txt`, SHA-256 `%s`", i+1, attempt.RequestSHA256)
+		if attempt.Patch != "" {
+			line("\nPatch:\n\n%s", indent(attempt.Patch))
+		}
+		if attempt.Proposal.Reason != "" {
+			line("\nThe model's reason, not verified:\n\n%s", indent(attempt.Proposal.Reason))
+		}
+	}
+	if strings.Contains(r.Suggestion.Patch, "emptyDir") {
+		line("\nThe patch mounts empty directories. They hide files that the image has there, and their content is lost with the Pod.")
+	}
+	line("")
 }
 
 // policies compares what the policies said about each case.
